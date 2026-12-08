@@ -27,3 +27,10 @@ test('mixed and unknown trips never silently choose a provider lane',()=>{
  const normalized=CourseInputSchema.parse({places:[{...place,country_code:'ZZ'}],origin:'서울',departureTime:'07:00'});
  assert.equal(normalized.places[0].country_code,undefined);
 });
+
+test('unresolved GPS inside the coarse Korea rectangle requires country confirmation',()=>{
+ const gps={name:'사진 촬영 위치',region:'사진에 기록된 위치',lat:34.2,lng:129.3,confidence:1,reason:'GPS coordinates only'};
+ assert.equal(classifyPlace(gps),'unknown');
+ assert.equal(getTripScope([gps,{...place,country_code:'JP'}]),'unknown');
+ assert.equal(classifyPlace({...gps,country_code:'KR'}),'domestic');
+});
