@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>한컷여행 이메일 주소 확인</title>
+  </head>
+  <body style="margin:0;padding:0;background-color:#faf8f2;color:#233f39;font-family:Arial,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;-webkit-text-size-adjust:100%;">
+    <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;mso-hide:all;">아래 버튼을 눌러 가입에 사용한 이메일 주소를 확인해 주세요.</div>
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="width:100%;background-color:#faf8f2;">
+      <tr>
+        <td align="center" style="padding:32px 16px;">
+          <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="width:100%;max-width:560px;">
+            <tr>
+              <td style="padding:0 8px 20px;font-size:20px;line-height:28px;font-weight:700;letter-spacing:-0.6px;color:#28695f;">한컷여행</td>
+            </tr>
+            <tr>
+              <td style="padding:30px 24px;background-color:#ffffff;border:1px solid #e1e7de;border-top:4px solid #28695f;border-radius:16px;">
+                <h1 style="margin:0 0 18px;font-size:26px;line-height:36px;font-weight:700;letter-spacing:-0.8px;color:#233f39;">이메일 주소 확인</h1>
+                <p style="margin:0;font-size:16px;line-height:27px;color:#52665c;">한컷여행 가입을 마무리해 주세요.<br />아래 버튼을 누르면 이메일 주소가 확인됩니다.</p>
+                <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:26px 0;">
+                  <tr>
+                    <td align="center" bgcolor="#28695f" style="background-color:#28695f;border-radius:10px;">
+                      <a href="{{ .ConfirmationURL }}" style="display:inline-block;padding:16px 28px;border:1px solid #28695f;border-radius:10px;font-size:16px;line-height:22px;font-weight:700;text-decoration:none;color:#ffffff;">이메일 확인</a>
+                    </td>
+                  </tr>
+                </table>
+                <p style="margin:0 0 10px;font-size:13px;line-height:22px;color:#617267;">버튼이 열리지 않으면 아래 주소를 복사해 브라우저에서 열어 주세요.</p>
+                <p style="margin:0;font-size:12px;line-height:20px;word-break:break-all;overflow-wrap:anywhere;">
+                  <a href="{{ .ConfirmationURL }}" style="color:#28695f;text-decoration:underline;word-break:break-all;overflow-wrap:anywhere;">{{ .ConfirmationURL }}</a>
+                </p>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:20px 8px 0;font-size:13px;line-height:22px;color:#68766c;">가입을 요청하지 않았다면 이 메일을 무시하셔도 됩니다.</td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>
