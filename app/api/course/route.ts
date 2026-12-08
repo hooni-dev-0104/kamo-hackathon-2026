@@ -1,36 +1,40 @@
 import { NextResponse } from 'next/server';
 import { getSample } from '@/lib/samples';
-import { enrichDirections } from '@/lib/directions';
-import { z } from 'zod';
-import { CourseSchema, PlaceGuessSchema } from '@/lib/types';
 import { generateJSON } from '@/lib/llm';
-import { resolveCoursePlace, searchNearbyPlaces } from '@/lib/kakao';
-import { CourseInputTooLargeError, coursePrompt, readCourseBody, validateCourse } from '@/lib/course';
+import { getTripScope } from '@/lib/place-scope';
+import { collectDomesticPlaces } from '@/lib/kakao';
+import { enrichDirections } from '@/lib/directions';
+import { CourseInputSchema, CourseInputTooLargeError, CourseGenerationSchema, coursePrompt, fitCourseToTravelTimes, readCourseBody, validateCourse, type CourseInput } from '@/lib/course';
 
 export const maxDuration = 60;
-const InputSchema = z.object({ place: PlaceGuessSchema, origin: z.string().trim().min(1).max(100), departureTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/) });
 
 export async function POST(request: Request) {
   const signal = AbortSignal.any([request.signal, AbortSignal.timeout(52000)]);
-  let input: z.infer<typeof InputSchema>;
+  let input: CourseInput;
   try {
-    const raw = await readCourseBody(request, signal);
-    input = InputSchema.parse(JSON.parse(raw));
+    input = CourseInputSchema.parse(JSON.parse(await readCourseBody(request, signal)));
   } catch (error) {
     if (error instanceof CourseInputTooLargeError) return NextResponse.json({ error: '입력 내용이 너무 깁니다.' }, { status: 413 });
     if (signal.aborted) return NextResponse.json({ error: '요청 시간이 초과되었습니다. 다시 시도해 주세요.' }, { status: 408 });
-    return NextResponse.json({ error: '여행지, 출발지와 출발 시간(HH:MM)을 다시 확인해 주세요.' }, { status: 400 });
+    return NextResponse.json({ error: '여행지 1~5곳, 출발지, 출발 시간(HH:MM), 여행 기간(1~7일)을 확인해 주세요.' }, { status: 400 });
   }
+  const scope = getTripScope(input.places);
+  if (scope === 'mixed') return NextResponse.json({ error: '국내와 해외 사진을 나눠서 일정을 만들어 주세요.' }, { status: 400 });
+  if (scope === 'unknown') return NextResponse.json({ error: '장소의 국가를 확인할 수 없어요. 지역에 대한민국 또는 해외 국가명을 직접 입력한 뒤 다시 시도해 주세요.' }, { status: 400 });
+  const sampleRegion = scope === 'international' ? 'world' : input.places[0].region;
   try {
-    if(new URL(request.url).searchParams.get('demo')==='1')return NextResponse.json({course:getSample(input.place.region),isDemo:true,message:'미리 준비한 샘플 코스예요.'});
-    const place = await resolveCoursePlace(input.place, signal);
-    const candidates = await searchNearbyPlaces(place, signal);
-    const course = await generateJSON({
-      prompt: coursePrompt(place, candidates, input.origin, input.departureTime), schema: CourseSchema.omit({route:true}), signal,
-      validate: result => validateCourse(result, place, candidates, input.origin, input.departureTime),
+    if (new URL(request.url).searchParams.get('demo') === '1') return NextResponse.json({ course: getSample(sampleRegion), isDemo: true, message: '미리 준비한 샘플 코스예요. 선택한 여행지·기간에 맞춘 결과가 아니에요.' });
+    const domestic = scope === 'domestic' ? await collectDomesticPlaces(input.places, signal) : undefined;
+    const generationInput = domestic ? { ...input, places: domestic.places } : input;
+    const context = { planningSource: domestic ? 'kakao' as const : 'llm' as const, candidates: domestic?.candidates };
+    const generated = await generateJSON({
+      prompt: coursePrompt(generationInput, context), schema: CourseGenerationSchema, signal,
+      validate: result => { validateCourse(result, generationInput, context); return result; },
     });
-    return NextResponse.json({ course: await enrichDirections(course, signal) }, { headers: { 'Cache-Control': 'no-store' } });
+    const planned = validateCourse(generated, generationInput, context);
+    const course = domestic ? fitCourseToTravelTimes(await enrichDirections(planned, signal)) : planned;
+    return NextResponse.json({ course }, { headers: { 'Cache-Control': 'no-store' } });
   } catch {
-    return NextResponse.json({course:getSample(input.place.region),isDemo:true,message:'여행 서비스 연결이 어려워 준비된 샘플 코스를 보여드려요. 선택한 여행지의 실제 생성 결과가 아니에요.'},{headers:{'Cache-Control':'no-store'}});
+    return NextResponse.json({ course: getSample(sampleRegion), isDemo: true, message: '선택한 모든 여행지와 기간에 맞는 일정을 완성하지 못했어요. 준비된 샘플이며 요청한 장소·기간의 실제 생성 결과가 아니에요.' }, { headers: { 'Cache-Control': 'no-store' } });
   }
 }

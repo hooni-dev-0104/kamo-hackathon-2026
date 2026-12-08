@@ -55,6 +55,8 @@ test('GPS remains available and candidates remain uncertain without Kakao config
     const candidate = await candidateFromGps({ lat: 0, lng: 0 }, new AbortController().signal);
     assert.equal(candidate.lat, 0);
     assert.equal(candidate.lng, 0);
+    const unverifiedDomesticGps = await candidateFromGps({ lat: 37.5, lng: 127 }, new AbortController().signal);
+    assert.equal(unverifiedDomesticGps.country_code, undefined);
     const unknown = { name: '해안 풍경', region: '미확인', confidence: 0.2, reason: '단서 부족' };
     assert.deepEqual(await fillCandidateCoordinates(unknown, new AbortController().signal), unknown);
   } finally { if (old !== undefined) process.env.KAKAO_REST_KEY = old; }
@@ -97,4 +99,111 @@ test('cancels a stalled multipart stream at the supplied deadline', async () => 
     await assert.rejects(parseAnalyzeUpload(request, controller.signal), (error: unknown) => error instanceof AnalyzeInputError && error.status === 408);
     assert.equal(cancelled, true);
   } finally { clearTimeout(timer); }
+});
+
+test('foreign GPS preserves exact coordinates without querying Kakao', async () => {
+  const previousKey = process.env.KAKAO_REST_KEY;
+  const previousFetch = global.fetch;
+  let calls = 0;
+  process.env.KAKAO_REST_KEY = 'test';
+  global.fetch = async () => { calls++; throw new Error('Foreign GPS must not query Kakao'); };
+  try {
+    for (const gps of [{ lat: 48.8583701, lng: 2.2944813 }, { lat: 40.6892, lng: -74.0445 }, { lat: -33.8568, lng: 151.2153 }, { lat: 35.6586, lng: 139.7454 }]) {
+      const candidate = await candidateFromGps(gps, new AbortController().signal);
+      assert.equal(candidate.lat, gps.lat);
+      assert.equal(candidate.lng, gps.lng);
+      assert.equal(candidate.name, '사진 촬영 위치');
+      assert.equal(candidate.country_code, undefined);
+      assert.match(candidate.region, /국가·지역 미확인/);
+      assert.match(candidate.reason, /촬영 지점.*명소.*다를 수/);
+    }
+    assert.equal(calls, 0);
+  } finally {
+    global.fetch = previousFetch;
+    if (previousKey === undefined) delete process.env.KAKAO_REST_KEY; else process.env.KAKAO_REST_KEY = previousKey;
+  }
+});
+
+test('foreign and unidentified regions without coordinates do not resolve to Korean namesakes', async () => {
+  const previousKey = process.env.KAKAO_REST_KEY;
+  const previousFetch = global.fetch;
+  let calls = 0;
+  process.env.KAKAO_REST_KEY = 'test';
+  global.fetch = async () => { calls++; throw new Error('Only known Korean regions can query Kakao'); };
+  try {
+    for (const region of ['프랑스 파리', '일본 교토', '미확인']) {
+      const candidate = { name: '공원', region, confidence: 0.5, reason: '도시 풍경으로 추정' };
+      assert.deepEqual(await fillCandidateCoordinates(candidate, new AbortController().signal), candidate);
+    }
+    const conflictingRegion = { name: '공원', region: '대한민국 서울', country_code: 'FR', confidence: 0.5, reason: '국가 정보 불일치' };
+    assert.deepEqual(await fillCandidateCoordinates(conflictingRegion, new AbortController().signal), conflictingRegion);
+    assert.equal(calls, 0);
+  } finally {
+    global.fetch = previousFetch;
+    if (previousKey === undefined) delete process.env.KAKAO_REST_KEY; else process.env.KAKAO_REST_KEY = previousKey;
+  }
+});
+
+test('domestic GPS and explicitly Korean candidates retain Kakao lookup', async () => {
+  const previousKey = process.env.KAKAO_REST_KEY;
+  const previousFetch = global.fetch;
+  const urls: string[] = [];
+  process.env.KAKAO_REST_KEY = 'test';
+  global.fetch = async (input) => {
+    urls.push(String(input));
+    return Response.json({ documents: [{ address_name: '서울특별시 종로구', x: '126.978', y: '37.5665' }] });
+  };
+  try {
+    const gps = { lat: 37.5665123, lng: 126.9784567 };
+    const fromGps = await candidateFromGps(gps, new AbortController().signal);
+    assert.equal(fromGps.lat, gps.lat);
+    assert.equal(fromGps.lng, gps.lng);
+    assert.equal(fromGps.region, '대한민국 서울특별시 종로구');
+    assert.equal(fromGps.country_code, 'KR');
+    const fromName = await fillCandidateCoordinates({ name: '광화문', region: '대한민국 서울', confidence: 0.8, reason: '성문 형태' }, new AbortController().signal);
+    assert.equal(fromName.lat, 37.5665);
+    assert.equal(fromName.lng, 126.978);
+    assert.equal(urls.length, 2);
+    assert.match(urls[0], /coord2regioncode/);
+    assert.match(urls[1], /search\/keyword/);
+  } finally {
+    global.fetch = previousFetch;
+    if (previousKey === undefined) delete process.env.KAKAO_REST_KEY; else process.env.KAKAO_REST_KEY = previousKey;
+  }
+});
+
+test('analysis route uses worldwide vision and preserves an overseas candidate', async () => {
+  const { POST } = await import('../app/api/analyze/route');
+  const keys = ['GEMINI_API_KEY', 'GEMINI_MODEL', 'KAKAO_REST_KEY'] as const;
+  const previous = keys.map((key) => process.env[key]);
+  const previousFetch = global.fetch;
+  let calls = 0;
+  Object.assign(process.env, { GEMINI_API_KEY: 'test', GEMINI_MODEL: 'test', KAKAO_REST_KEY: 'test' });
+  const candidate = { name: '에펠탑', region: '프랑스 파리', country_code: 'FR', lat: 48.8584, lng: 2.2945, confidence: 0.93, reason: '철제 격자 탑 형태가 보입니다. 좌표는 명소 중심의 대략적 추정입니다.' };
+  global.fetch = async (input, init) => {
+    calls++;
+    assert.match(String(input), /generativelanguage\.googleapis\.com/);
+    const body = JSON.parse(String(init?.body));
+    const prompt = body.contents[0].parts[0].text as string;
+    assert.match(prompt, /전 세계/);
+    assert.match(prompt, /특정 국가를 우선하지/);
+    assert.match(prompt, /국가명부터/);
+    assert.match(prompt, /추정 좌표/);
+    assert.match(prompt, /country_code/);
+    assert.match(prompt, /국가가 불명확하면 country_code를 생략/);
+    assert.doesNotMatch(prompt, /한국 내 장소를 우선/);
+    return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ candidates: [candidate] }) }] } }] });
+  };
+  try {
+    const response = await POST(upload());
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.deepEqual(body.candidates, [candidate]);
+    assert.equal(body.usedExif, false);
+    assert.equal(body.isDemo, undefined);
+    assert.equal(calls, 1);
+  } finally {
+    global.fetch = previousFetch;
+    keys.forEach((key, i) => { if (previous[i] === undefined) delete process.env[key]; else process.env[key] = previous[i]; });
+  }
 });

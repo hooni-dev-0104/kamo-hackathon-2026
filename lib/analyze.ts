@@ -155,18 +155,30 @@ async function kakaoLookup(path: string, params: Record<string, string>, signal:
   return response.json();
 }
 
+// A conservative service-area filter, not a claim that every point inside is Korean.
+function outsideKakaoArea({ lat, lng }: Partial<PhotoGps>): boolean {
+  return (lat !== undefined && (lat < 33 || lat > 38.7)) || (lng !== undefined && (lng < 124.5 || lng > 132));
+}
+
 export async function candidateFromGps(gps: PhotoGps, signal: AbortSignal): Promise<PlaceGuess> {
-  let region = '사진에 기록된 위치';
-  try {
-    const result = await kakaoLookup('geo/coord2regioncode', { x: String(gps.lng), y: String(gps.lat) }, signal);
-    const parsed = z.object({ documents: z.array(z.object({ address_name: z.string() })) }).parse(result);
-    region = parsed.documents[0]?.address_name || region;
-  } catch { /* GPS itself is useful even when reverse geocoding is unavailable. */ }
-  return { name: region === '사진에 기록된 위치' ? '사진 촬영 위치' : region, region, ...gps, confidence: 1, reason: '사진의 GPS 위치를 사용했습니다. 촬영 지점이며 사진 속 명소의 정확한 위치와 다를 수 있습니다.' };
+  const overseas = outsideKakaoArea(gps);
+  let region = overseas ? '해외 촬영 위치 (국가·지역 미확인)' : '사진에 기록된 위치';
+  let countryCode: string | undefined;
+  if (!overseas) {
+    try {
+      const result = await kakaoLookup('geo/coord2regioncode', { x: String(gps.lng), y: String(gps.lat) }, signal);
+      const parsed = z.object({ documents: z.array(z.object({ address_name: z.string() })) }).parse(result);
+      const address = parsed.documents[0]?.address_name;
+      if (address) { region = `대한민국 ${address}`; countryCode = 'KR'; }
+    } catch { /* GPS itself is useful even when reverse geocoding is unavailable. */ }
+  }
+  return { name: '사진 촬영 위치', region, ...(countryCode ? { country_code: countryCode } : {}), ...gps, confidence: 1, reason: '사진에 기록된 GPS 좌표를 그대로 사용했습니다. 신뢰도는 촬영 좌표에 대한 값이며, 국가·명소 인식의 확신을 뜻하지 않습니다. 촬영 지점은 사진 속 명소의 실제 위치와 다를 수 있습니다.' };
 }
 
 export async function fillCandidateCoordinates(candidate: PlaceGuess, signal: AbortSignal): Promise<PlaceGuess> {
-  if ((candidate.lat !== undefined && candidate.lng !== undefined) || candidate.confidence === 0) return candidate;
+  if ((candidate.lat !== undefined && candidate.lng !== undefined) || candidate.confidence === 0 || outsideKakaoArea(candidate) || (candidate.country_code && candidate.country_code !== 'KR')) return candidate;
+  // Country-prefixed regions prevent global names from resolving to Korean namesakes.
+  if (!/^(대한민국|한국|South Korea|Republic of Korea)(?:\s|[,·/-]|$)/i.test(candidate.region)) return candidate;
   try {
     const result = await kakaoLookup('search/keyword', { query: `${candidate.region} ${candidate.name}`.trim(), size: '1' }, signal);
     const parsed = z.object({ documents: z.array(z.object({ x: z.coerce.number().min(-180).max(180), y: z.coerce.number().min(-90).max(90) })) }).parse(result);

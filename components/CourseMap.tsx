@@ -26,7 +26,7 @@ function loadMaps(key: string) {
   });
   return sdkPromise;
 }
-export function CourseMap({ course }: { course: Course }) {
+function DomesticCourseMap({ course }: { course: Course }) {
   const mapRef = useRef<HTMLDivElement>(null);
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -57,4 +57,15 @@ export function CourseMap({ course }: { course: Course }) {
     {!loaded && <div className="map-preview"><span className="map-water"/><span className="map-road road-one"/><span className="map-road road-two"/><svg viewBox="0 0 400 215" aria-hidden="true"><polyline points={points} fill="none" stroke="#34766c" strokeWidth="3" strokeDasharray="6 5"/>{course.stops.map((_,i)=><g key={i}><circle cx={50+i*48} cy={i%2?130:75} r="15" fill={i===0?'#d9794e':'#28695f'}/><text x={50+i*48} y={(i%2?130:75)+5} textAnchor="middle" fill="white" fontSize="12" fontWeight="bold">{i+1}</text></g>)}</svg><span className="map-label">{course.place.region} · {course.place.name}</span></div>}
     <p className="map-caption">{loaded ? (course.route?.length ? '자동차 동선 · 조회 실패 구간은 직선 추정, 상세는 타임라인 참조' : '장소 간 직선 동선 · 실제 길찾기 경로와 달라요') : failed ? '지도를 불러오지 못해 동선 미리보기를 표시했어요.' : key ? '지도를 불러오는 중…' : '동선 미리보기 · 실제 지도와 위치 비율이 달라요'}</p>
   </div>;
+}
+
+export function CourseMap({course}:{course:Course}) {
+ const domestic=course.planning_source!=='llm'&&course.stops.every(point=>point.lat>=33&&point.lat<=39&&point.lng>=124&&point.lng<=132);
+ if(domestic)return <DomesticCourseMap course={course}/>;
+ const points=course.stops;
+ const minLat=Math.max(-85,Math.min(...points.map(p=>p.lat))-.08),maxLat=Math.min(85,Math.max(...points.map(p=>p.lat))+.08);
+ const minLng=Math.max(-180,Math.min(...points.map(p=>p.lng))-.08),maxLng=Math.min(180,Math.max(...points.map(p=>p.lng))+.08);
+ const first=points.find(p=>p.source_place_index!==undefined)??points[0];
+ const query=new URLSearchParams({bbox:`${minLng},${minLat},${maxLng},${maxLat}`,layer:'mapnik',marker:`${first.lat},${first.lng}`});
+ return <div className="global-map"><div className="map-shell"><iframe title="해외 여행 지도" src={`https://www.openstreetmap.org/export/embed.html?${query}`} loading="lazy" referrerPolicy="no-referrer" className="world-map-frame"/><p className="map-caption">첫 방문 장소를 표시합니다. 위치·이동 시간은 AI 추정치입니다.</p></div><ol className="global-map-links">{(course.places??[course.place]).map((place,index)=><li key={index}><a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place.name+' '+place.region)}`} target="_blank" rel="noreferrer">{index+1}. {place.name} ↗</a></li>)}</ol></div>;
 }

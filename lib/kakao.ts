@@ -1,7 +1,6 @@
 import 'server-only';
 import { z } from 'zod';
 import type { CourseStop, PlaceGuess } from './types';
-import { assertCourseCandidates } from './course';
 
 export type NearbyPlace = {
   id: string;
@@ -57,6 +56,25 @@ export async function searchNearbyPlaces(place: PlaceGuess & { lat: number; lng:
     for (const place of result.value) unique.set(`${place.id}:${place.type}`, place);
   }
   const candidates = [...unique.values()];
-  assertCourseCandidates(candidates);
+
   return candidates;
+}
+
+export async function collectDomesticPlaces(places: PlaceGuess[], signal?: AbortSignal) {
+  const resolved: (PlaceGuess & { lat: number; lng: number })[] = new Array(places.length);
+  const pools: NearbyPlace[][] = new Array(places.length);
+  let cursor = 0;
+  // Two anchor jobs, each with at most six category/keyword requests, bound fan-out.
+  await Promise.all(Array.from({ length: Math.min(2, places.length) }, async () => {
+    while (cursor < places.length) {
+      const index = cursor++;
+      resolved[index] = await resolveCoursePlace(places[index], signal);
+      const candidates = await searchNearbyPlaces(resolved[index], signal);
+      pools[index] = (['food', 'sight', 'cafe', 'souvenir'] as const).flatMap(type => candidates.filter(place => place.type === type).slice(0, 2));
+    }
+  }));
+  const unique = new Map<string, NearbyPlace>();
+  for (const place of pools.flat()) unique.set(`${place.id}:${place.type}`, place);
+  if (!unique.size) throw new Error('국내 주변 장소 정보를 불러오지 못했습니다.');
+  return { places: resolved, candidates: [...unique.values()] };
 }

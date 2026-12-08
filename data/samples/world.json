@@ -1,0 +1,123 @@
+{
+  "title": "파리·런던 3일 여행",
+  "place": {
+    "name": "에펠탑",
+    "region": "프랑스 파리",
+    "lat": 48.8584,
+    "lng": 2.2945,
+    "confidence": 0.95,
+    "reason": "샘플 장소입니다."
+  },
+  "places": [
+    {
+      "name": "에펠탑",
+      "region": "프랑스 파리",
+      "lat": 48.8584,
+      "lng": 2.2945,
+      "confidence": 0.95,
+      "reason": "샘플 장소입니다."
+    },
+    {
+      "name": "타워 브리지",
+      "region": "영국 런던",
+      "lat": 51.5055,
+      "lng": -0.0754,
+      "confidence": 0.95,
+      "reason": "샘플 장소입니다."
+    }
+  ],
+  "origin": "프랑스 파리",
+  "departure_time": "09:00",
+  "requested_day_count": 1,
+  "day_count": 3,
+  "extension_reason": "국가 간 이동과 두 장소의 방문 시간을 확보하기 위해 3일로 늘린 샘플입니다.",
+  "time_basis": "출발지 현지 시각 기준",
+  "summary": "에펠탑과 타워 브리지를 포함하는 해외 여행 예시입니다.",
+  "stops": [
+    {
+      "day": 1,
+      "time": "09:00",
+      "type": "transport",
+      "name": "파리 북역",
+      "address": "프랑스 파리",
+      "lat": 48.8809,
+      "lng": 2.3553,
+      "description": "파리에서 일정을 시작합니다.",
+      "transport_duration_minutes": 40,
+      "transport_to_next": "이동 약 40분 · AI 예상 · 실제 운행시간 미확인"
+    },
+    {
+      "day": 1,
+      "time": "10:30",
+      "type": "sight",
+      "name": "에펠탑",
+      "address": "프랑스 파리",
+      "lat": 48.8584,
+      "lng": 2.2945,
+      "description": "에펠탑과 주변을 방문합니다.",
+      "source_place_index": 0,
+      "transport_duration_minutes": 30,
+      "transport_to_next": "이동 약 30분 · AI 예상 · 실제 운행시간 미확인"
+    },
+    {
+      "day": 2,
+      "time": "09:00",
+      "type": "transport",
+      "name": "파리 북역",
+      "address": "프랑스 파리",
+      "lat": 48.8809,
+      "lng": 2.3553,
+      "description": "런던행 열차 이동을 준비합니다.",
+      "transport_duration_minutes": 210,
+      "transport_to_next": "이동 약 210분 · AI 예상 · 실제 운행시간 미확인"
+    },
+    {
+      "day": 2,
+      "time": "14:00",
+      "type": "transport",
+      "name": "세인트 판크라스역",
+      "address": "영국 런던",
+      "lat": 51.5314,
+      "lng": -0.1261,
+      "description": "런던에 도착해 숙소로 이동합니다.",
+      "transport_duration_minutes": 40,
+      "transport_to_next": "이동 약 40분 · AI 예상 · 실제 운행시간 미확인"
+    },
+    {
+      "day": 3,
+      "time": "10:00",
+      "type": "sight",
+      "name": "타워 브리지",
+      "address": "영국 런던",
+      "lat": 51.5055,
+      "lng": -0.0754,
+      "description": "타워 브리지와 템스강 주변을 방문합니다.",
+      "source_place_index": 1,
+      "transport_duration_minutes": 20,
+      "transport_to_next": "이동 약 20분 · AI 예상 · 실제 운행시간 미확인"
+    },
+    {
+      "day": 3,
+      "time": "12:00",
+      "type": "food",
+      "name": "버러 마켓",
+      "address": "영국 런던",
+      "lat": 51.5055,
+      "lng": -0.091,
+      "description": "시장 주변에서 점심을 먹습니다.",
+      "transport_duration_minutes": 15,
+      "transport_to_next": "이동 약 15분 · AI 예상 · 실제 운행시간 미확인"
+    },
+    {
+      "day": 3,
+      "time": "14:00",
+      "type": "cafe",
+      "name": "런던 브리지 주변 카페",
+      "address": "영국 런던",
+      "lat": 51.5078,
+      "lng": -0.0878,
+      "description": "카페에서 쉬며 일정을 마무리합니다."
+    }
+  ],
+  "transport_overview": "파리 현지 이동 + 런던행 열차 + 런던 현지 이동. AI 추정이며 운행편, 출입국 요건, 영업시간은 별도 확인해야 합니다."
+}
