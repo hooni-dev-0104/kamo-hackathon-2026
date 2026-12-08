@@ -185,6 +185,8 @@ test('domestic POIs require actual Kakao candidates and inherit authoritative co
  for(let index=1;index<plan.stops.length;index++)plan.stops[index].candidate_id=candidates[index-1].id;
  const domesticInput={...input,places:[paris],dayCount:1};
  const result=validateCourse(plan,domesticInput,{planningSource:'kakao',candidates});
+ assert.deepEqual(result.stops[1].place_reference,{provider:'kakao_local',id:'id0',category:'명소'});
+ assert.equal(result.stops[0].place_reference,undefined);
  assert.equal(result.stops[1].address,'검색 주소0');assert.equal(result.stops[1].lat,35);
  assert.match(result.stops[1].description,/카카오 검색/);assert.equal(result.planning_source,'kakao');
  const invented=structuredClone(plan);invented.stops[1].name='검색에 없는 식당';

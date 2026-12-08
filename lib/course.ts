@@ -128,6 +128,7 @@ export function validateCourse(generated: GeneratedCourse, input: CourseInput, c
       day: stop.day, time: stop.time, type: stop.type,
       name: anchor?.name ?? candidate?.name ?? stop.name, address: anchor?.region ?? candidate?.address ?? 'AI 추정 장소 · 정확한 주소 확인 필요',
       lat: anchor?.lat ?? candidate?.lat ?? stop.lat, lng: anchor?.lng ?? candidate?.lng ?? stop.lng,
+      ...(candidate ? { place_reference: { provider: 'kakao_local' as const, id: candidate.id, category: candidate.category } } : {}),
       description: `${stop.description}\n${candidate ? '카카오 검색 장소 · 영업정보는 방문 전 확인해 주세요.' : LOCATION_LABEL}`,
       ...(stop.source_place_index === undefined ? {} : { source_place_index: stop.source_place_index }),
       ...(hasNext ? {

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { CourseSchema, type Course, type CourseStop } from './types';
 
 type Point = { lat: number; lng: number };
-type Leg = { points: Point[]; text: string; minutes: number };
+type Leg = { points: Point[]; text: string; minutes: number; evidence: NonNullable<CourseStop['transport_evidence']> };
 const DirectionsSchema = z.object({
   routes: z.array(z.object({
     result_code: z.literal(0),
@@ -22,6 +22,7 @@ function estimatedLeg(from: Point, to: Point): Leg {
   return {
     points: [{ lat: from.lat, lng: from.lng }, { lat: to.lat, lng: to.lng }],
     minutes: Math.ceil(km / 25 * 60),
+    evidence: { source: 'straight_line', mode: 'car', duration_minutes: Math.ceil(km / 25 * 60), distance_meters: Math.round(km * 1000), checked_at: new Date().toISOString() },
     text: `자동차 약 ${Math.ceil(km / 25 * 60)}분 · 직선거리 ${km.toFixed(1)}km 기반 추정 (시속 25km 가정, 실제 도로 경로 아님)`,
   };
 }
@@ -46,7 +47,7 @@ async function drivingLeg(from: CourseStop, to: CourseStop, signal?: AbortSignal
       }
     }
     points.push({ lat: to.lat, lng: to.lng });
-    return { points, minutes: Math.ceil(route.summary.duration / 60), text: `자동차 ${Math.ceil(route.summary.duration / 60)}분 · ${(route.summary.distance / 1000).toFixed(1)}km (카카오 길찾기)` };
+    return { points, evidence: { source: 'kakao_directions', mode: 'car', duration_minutes: Math.ceil(route.summary.duration / 60), distance_meters: route.summary.distance, checked_at: new Date().toISOString() }, minutes: Math.ceil(route.summary.duration / 60), text: `자동차 ${Math.ceil(route.summary.duration / 60)}분 · ${(route.summary.distance / 1000).toFixed(1)}km (카카오 길찾기)` };
   } catch {
     return estimatedLeg(from, to);
   }
@@ -77,7 +78,7 @@ export async function enrichDirections(course: Course, signal?: AbortSignal): Pr
       const original = stop.transport_to_next ?? '';
       const available = 1000 - suffix.length;
       const preserved = original.length > available ? `${original.slice(0, available - 1)}…` : original;
-      return { ...stop, transport_duration_minutes: Math.max(stop.transport_duration_minutes ?? 0, leg.minutes), transport_to_next: preserved ? preserved + suffix : leg.text };
+      return { ...stop, transport_evidence: leg.evidence, transport_duration_minutes: Math.max(stop.transport_duration_minutes ?? 0, leg.minutes), transport_to_next: preserved ? preserved + suffix : leg.text };
     }),
     route: legs.flatMap(leg => limitPoints(leg.points, perLegLimit)),
   };
