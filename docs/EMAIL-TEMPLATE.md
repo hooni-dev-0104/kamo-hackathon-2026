@@ -20,3 +20,5 @@
 - 정적 HTML 구조·링크 변수·외부 자산 부재를 검증했습니다. 실제 발송, 받은편지함 렌더링, 링크 소비까지의 검증은 별도입니다.
 
 공식 문서: [Supabase Email templates](https://supabase.com/docs/guides/auth/auth-email-templates).
+
+2026-12-08: 사용자 SMTP 설정 후 Supabase Confirm sign up의 제목과 본문에 적용했습니다. 기본 영문 본문을 제거했고, 보조 링크 표시 문구는 ‘이메일 확인 링크 열기’로 바꿨습니다. 인증 주소용 {{ .ConfirmationURL }}은 href 두 곳에 유지합니다. 미리보기에서 변수는 실제 사용자 링크로 치환되지 않으며 실제 발송 때 치환됩니다.
