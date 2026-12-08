@@ -7,7 +7,7 @@ import { EmailAuth } from './EmailAuth';
 
 export function LoginLanding({ authError = false }: { authError?: boolean }) {
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState(authError ? '로그인을 완료하지 못했어요. 다시 시도해 주세요.' : '');
+  const [message, setMessage] = useState(authError ? '인증 링크를 확인하지 못했습니다. 가입한 브라우저에서 링크를 다시 열거나 이메일·비밀번호로 로그인해 주세요.' : '');
   async function login() {
     const supabase = createBrowserSupabase();
     if (!supabase) { setMessage('로그인 서비스 준비 중이에요. 로그인 없이 먼저 둘러보세요.'); return; }

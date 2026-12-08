@@ -9,3 +9,13 @@ test('signup sends confirmation redirect and does not treat unconfirmed user as 
 test('invalid login gives a friendly error without exposing upstream text',async()=>{await assert.rejects(authenticateWithEmail(client({code:'invalid_credentials',msg:'upstream details'},400),{...base,mode:'signin'}),/이메일 또는 비밀번호/);});
 test('confirmed email account establishes a session',async()=>{const auth=client({access_token:'test-access',token_type:'bearer',expires_in:3600,refresh_token:'test-refresh',user:{id:'test-user',email:base.email}});const result=await authenticateWithEmail(auth,{...base,mode:'signin'});assert.equal(result.signedIn,true);});
 test('unconfirmed email remains blocked',async()=>{await assert.rejects(authenticateWithEmail(client({code:'email_not_confirmed',msg:'Email not confirmed'},400),{...base,mode:'signin'}),/확인 메일/);});
+test('resend targets signup confirmation and preserves the callback URL',async()=>{
+ const {resendSignupEmail}=await import('../lib/email-auth');let sent=false;
+ await resendSignupEmail(client({},200,(url,body)=>{sent=true;assert.ok(url.includes('/resend'));assert.ok(url.includes('redirect_to='));assert.equal(body.type,'signup');assert.equal(body.email,base.email);}),base.email,base.redirectTo);assert.equal(sent,true);
+});
+test('resend rate limits remain errors instead of a sent confirmation',async()=>{
+ const {resendSignupEmail}=await import('../lib/email-auth');await assert.rejects(resendSignupEmail(client({code:'over_email_send_rate_limit',msg:'rate limited'},429),base.email,base.redirectTo),/메일 요청이 많아요/);
+});
+test('unconfirmed login exposes a distinct pending-confirmation transition',async()=>{
+ const {EmailConfirmationRequiredError}=await import('../lib/email-auth');await assert.rejects(authenticateWithEmail(client({code:'email_not_confirmed'},400),{...base,mode:'signin'}),EmailConfirmationRequiredError);
+});
