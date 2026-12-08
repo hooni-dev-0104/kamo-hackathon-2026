@@ -30,3 +30,7 @@ test('semantic validation participates in bounded retry',async()=>{
  const restore=setup();let calls=0;
  try{global.fetch=async()=>Response.json({candidates:[{content:{parts:[{text:JSON.stringify({name:++calls===1?'invented':'known'})}]}}]});assert.deepEqual(await generateJSON({prompt:'test',schema:z.object({name:z.string()}),validate:v=>{if(v.name!=='known')throw Error('Unknown place');return v;}}),{name:'known'});assert.equal(calls,2);}finally{restore();}
 });
+test('provider schema avoids oversized grammar while local Zod bounds remain enforced',async()=>{
+ const restore=setup();let calls=0;
+ try{global.fetch=async(_url,init)=>{const request=JSON.parse(init!.body as string);assert.equal(request.generationConfig.responseJsonSchema.properties.name.maxLength,undefined);calls++;return Response.json({candidates:[{content:{parts:[{text:JSON.stringify({name:calls===1?'too-long':'ok'})}]}}]});};assert.deepEqual(await generateJSON({prompt:'test',schema:z.object({name:z.string().max(2)})}),{name:'ok'});assert.equal(calls,2);}finally{restore();}
+});

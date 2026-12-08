@@ -26,7 +26,7 @@ export async function POST(request: Request) {
     const place = await resolveCoursePlace(input.place, signal);
     const candidates = await searchNearbyPlaces(place, signal);
     const course = await generateJSON({
-      prompt: coursePrompt(place, candidates, input.origin), schema: CourseSchema, signal,
+      prompt: coursePrompt(place, candidates, input.origin), schema: CourseSchema.omit({route:true}), signal,
       validate: result => validateCourse(result, place, candidates, input.origin),
     });
     return NextResponse.json({ course: await enrichDirections(course, signal) }, { headers: { 'Cache-Control': 'no-store' } });
