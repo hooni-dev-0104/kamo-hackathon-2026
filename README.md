@@ -22,3 +22,9 @@ Gemini 상세 연결: [가이드](docs/GEMINI.md). 원본 사진은 5MB 이하, 
 
 카카오 상세 연결: [지도·장소 검색·길찾기 가이드](docs/KAKAO.md).
 검증 명령: `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`. Gemini 연결은 `node --conditions=react-server --import tsx scripts/test-gemini.ts`, 사진 분석은 `node --import tsx scripts/test-analyze.ts <사진경로>`로 확인합니다.
+
+## 이메일 로그인
+첫 화면은 이메일·비밀번호 로그인입니다. 아래 회원가입 링크에서 계정을 만들 수 있고 Google 로그인·게스트 둘러보기도 유지됩니다. 회원가입은 확인 메일을 거치며 비밀번호 확인과 한국어 오류 안내를 제공합니다.
+Supabase 기본 SMTP는 프로젝트 팀의 이메일에만 발송할 수 있어 일반 사용자 가입을 공개하려면 Authentication → Emails → SMTP Settings에서 외부 SMTP를 연결해야 합니다. 이메일 확인을 끄지 않습니다. 실제 메일 수신·가입 완료는 SMTP 연결 후 검증해야 합니다.
+
+main 자동 배포 설정은 [CI/CD 안내](docs/CI-CD.md)를 참고하세요. 로컬 빌드·lint·44개 테스트 및 모바일360/390px 화면 검증을 통과했습니다.
