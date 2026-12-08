@@ -1,4 +1,4 @@
-# 한 장의 여행
+# 한컷여행
 1. `npm ci` 후 `.env.example`을 `.env.local`로 복사하고 값을 직접 입력합니다.
 2. `npm run dev`로 실행합니다. 키 없이도 `/?demo=1`에서 샘플을 볼 수 있습니다.
 3. Vercel에 이 Next.js 프로젝트를 연결하고 `.env.example`에 있는 환경변수를 등록합니다.

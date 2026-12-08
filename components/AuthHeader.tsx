@@ -10,5 +10,5 @@ export function AuthHeader(){
   if(signedIn){const {error}=await supabase.auth.signOut();if(error)throw error;setSignedIn(false);router.refresh();}
   else{const {error}=await supabase.auth.signInWithOAuth({provider:'google',options:{redirectTo:`${window.location.origin}/auth/callback`}});if(error)throw error;}
  }catch{setMessage('로그인 연결에 실패했어요. 잠시 후 다시 시도해 주세요.');}finally{setBusy(false);}}
- return <><header className="app-header"><Link className="app-brand" href="/" aria-label="한 장의 여행 홈"><span>✳</span> 한 장의 여행</Link><nav aria-label="주 메뉴"><Link href="/my">내 여행</Link><button disabled={busy} onClick={()=>void auth()}>{busy?'연결 중…':signedIn?'로그아웃':'Google 로그인'}</button></nav></header>{message&&<p className="notice header-notice" role="status">{message}</p>}</>;
+ return <><header className="app-header"><Link className="app-brand" href="/" aria-label="한컷여행 홈"><span>✳</span> 한컷여행</Link><nav aria-label="주 메뉴"><Link href="/my">내 여행</Link><button disabled={busy} onClick={()=>void auth()}>{busy?'연결 중…':signedIn?'로그아웃':'Google 로그인'}</button></nav></header>{message&&<p className="notice header-notice" role="status">{message}</p>}</>;
 }
