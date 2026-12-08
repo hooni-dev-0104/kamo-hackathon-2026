@@ -7,6 +7,7 @@ type Options<T> = { prompt: string; schema: z.ZodType<T>; image?: ImageInput; va
 // All model traffic stays here. Four bounded attempts fit within the API deadline.
 export async function generateJSON<T>({prompt, schema, image, validate, signal}: Options<T>): Promise<T> {
   const jsonSchema = z.toJSONSchema(schema, { target: 'draft-7' });
+  const strictSchema = makeStrictSchema(jsonSchema);
   const providers = ['gemini', 'fallback'] as const;
   let lastError: unknown = new Error('사용 가능한 AI 설정이 없습니다.');
   for (const provider of providers) {
@@ -27,16 +28,36 @@ export async function generateJSON<T>({prompt, schema, image, validate, signal}:
         } else {
           response = await fetch(`${process.env.FALLBACK_BASE_URL!.replace(/\/$/,'')}/chat/completions`, {
             method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${process.env.FALLBACK_API_KEY}`},signal:requestSignal,
-            body:JSON.stringify({model:process.env.FALLBACK_MODEL,messages:[{role:'user',content:image?[{type:'text',text:instruction},{type:'image_url',image_url:{url:`data:${image.mimeType};base64,${image.data}`}}]:instruction}],response_format:{type:'json_schema',json_schema:{name:'result',schema:jsonSchema,strict:true}}})
+            body:JSON.stringify({model:process.env.FALLBACK_MODEL,messages:[{role:'user',content:image?[{type:'text',text:instruction},{type:'image_url',image_url:{url:`data:${image.mimeType};base64,${image.data}`}}]:instruction}],response_format:{type:'json_schema',json_schema:{name:'result',schema:strictSchema,strict:true}}})
           });
         }
-        if (!response.ok) { if (response.status === 429) break; throw new Error(`AI 요청 실패 (${response.status})`); }
+        if (!response.ok) {
+          if (response.status === 429) {lastError=new Error('AI 무료 사용 한도에 도달했습니다. (429)');break;}
+          const failure = await response.json().catch(()=>null);
+          const reason = String(failure?.error?.message ?? '').replaceAll(process.env.GEMINI_API_KEY || '__unset__','[redacted]').replaceAll(process.env.FALLBACK_API_KEY || '__unset__','[redacted]').slice(0,250);
+          throw new Error(`AI 요청 실패 (${response.status}): ${reason}`);
+        }
         const body = await response.json();
         const raw = provider === 'gemini' ? body.candidates?.[0]?.content?.parts?.map((p: {text?:string})=>p.text??'').join('') : body.choices?.[0]?.message?.content;
-        const result = schema.parse(JSON.parse(raw));
+        const result = schema.parse(JSON.parse(raw, (_key, value) => value === null ? undefined : value));
         return validate ? validate(result) : result;
       } catch (error) { lastError = error; }
     }
   }
   throw lastError;
+}
+
+// OpenAI-compatible strict output requires every property, with null for optional values.
+function makeStrictSchema(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(makeStrictSchema);
+  if (!value || typeof value !== 'object') return value;
+  const node = value as Record<string, unknown>;
+  const result = Object.fromEntries(Object.entries(node).filter(([key]) => key !== '$schema').map(([key, child]) => [key, makeStrictSchema(child)]));
+  if (node.type === 'object' && node.properties) {
+    const required = new Set(node.required as string[] ?? []);
+    result.properties = Object.fromEntries(Object.entries(node.properties as Record<string, unknown>).map(([key, child]) => [key, required.has(key) ? makeStrictSchema(child) : { anyOf: [makeStrictSchema(child), { type: 'null' }] }]));
+    result.required = Object.keys(node.properties as object);
+    result.additionalProperties = false;
+  }
+  return result;
 }

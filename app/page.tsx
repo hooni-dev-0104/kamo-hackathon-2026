@@ -1,1 +1,5 @@
-export default function Home() { return <main><h1>한 장의 여행</h1><button>사진 업로드</button><section aria-label="여행 결과" /></main>; }
+import { TravelPlanner } from '@/components/TravelPlanner';
+export default async function Home({searchParams}:{searchParams:Promise<{demo?:string;region?:string;auth?:string}>}) {
+  const params=await searchParams;
+  return <TravelPlanner initialDemo={params.demo==='1'} initialRegion={params.region||'jeju'} initialAuthError={params.auth==='failed'}/>;
+}
