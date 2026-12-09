@@ -1,6 +1,7 @@
 'use client';
 import { TRAVEL_PACES } from '@/lib/travel-pace';
 import type { Course } from '@/lib/types';
+import { TripBudgetCard } from './TripBudgetCard';
 import { CourseMap } from './CourseMap';
 import { Icon } from './Icon';
 const labels={transport:'이동',food:'식사',sight:'방문',cafe:'카페',souvenir:'기념품'};
@@ -17,6 +18,7 @@ export function CourseView({course,isDemo=false,children}:{course:Course;isDemo?
   {course.pace&&<p className="time-basis">여행 속도: {TRAVEL_PACES.find(pace=>pace.value===course.pace)?.label}</p>}
   {course.time_basis&&<p className="time-basis">시간 기준: {course.time_basis}</p>}
   {isDemo&&<div className="demo-note"><span>샘플 일정입니다. 업로드한 사진의 인식 결과가 아니며 장소·시간은 방문 전에 확인하세요.</span></div>}
+  {!isDemo&&<TripBudgetCard course={course}/>}
   {course.places&&<div className="included-places" aria-label={isDemo?'샘플 방문 장소':'사진에서 선택한 장소'}>{places.map((place,index)=><span key={index}><Icon name="pin" size={14}/>{place.name}</span>)}</div>}
   {!isDemo&&photoIndices&&<section className="photo-coverage" aria-label="사진별 방문 일정"><h3>사진별 방문 일정</h3><ul>{photoIndices.map((placeIndex,photoIndex)=>{const stopIndex=course.stops.findIndex(stop=>stop.source_place_index===placeIndex);const stop=course.stops[stopIndex];return <li key={photoIndex}>{stop?<a href={`#course-stop-${stopIndex}`}><strong>사진 {photoIndex+1}</strong><span>{stop.day??1}일차 · {stop.time} · {stop.name}</span></a>:<span>사진 {photoIndex+1} · 방문 일정 확인 필요</span>}</li>;})}</ul><p>같은 장소의 사진은 하나의 방문 일정으로 연결됩니다.</p></section>}
   <nav className="course-jumps" aria-label="코스 바로가기">{days.map(day=><a href={`#course-day-${day}`} key={day}>{day}일차</a>)}<a href="#course-map">지도 보기 ↓</a></nav>
