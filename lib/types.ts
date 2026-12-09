@@ -1,5 +1,5 @@
 import { z } from 'zod';
-export const PlaceGuessSchema = z.object({ country_code: z.string().regex(/^[A-Z]{2}$/).optional(), name: z.string().min(1).max(200), region: z.string().max(200), lat: z.number().min(-90).max(90).optional(), lng: z.number().min(-180).max(180).optional(), confidence: z.number().min(0).max(1), reason: z.string().max(2000) });
+export const PlaceGuessSchema = z.object({ coordinate_source: z.enum(['gps', 'ai', 'kakao']).optional(), country_code: z.string().regex(/^[A-Z]{2}$/).optional(), name: z.string().min(1).max(200), region: z.string().max(200), lat: z.number().min(-90).max(90).optional(), lng: z.number().min(-180).max(180).optional(), confidence: z.number().min(0).max(1), reason: z.string().max(2000) });
 export const TransportEvidenceSchema = z.object({
   source: z.enum(['kakao_directions', 'straight_line']),
   mode: z.literal('car'),

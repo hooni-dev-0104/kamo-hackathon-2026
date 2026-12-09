@@ -1,11 +1,13 @@
 import { gps as readExifGps } from 'exifr';
 import { z } from 'zod';
 import { PlaceGuessSchema, type PlaceGuess } from './types';
+import { verifyDomesticPlace } from './kakao';
+import { classifyPlace } from './place-scope';
 
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const MAX_MULTIPART_BYTES = MAX_IMAGE_BYTES + 64 * 1024;
 const GpsSchema = z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) });
-export const CandidatesSchema = z.object({ candidates: z.array(PlaceGuessSchema).min(1).max(3) });
+export const CandidatesSchema = z.object({ candidates: z.array(PlaceGuessSchema.omit({ coordinate_source: true })).min(1).max(3) });
 export type PhotoGps = z.infer<typeof GpsSchema>;
 
 export class AnalyzeInputError extends Error {
@@ -162,28 +164,38 @@ function outsideKakaoArea({ lat, lng }: Partial<PhotoGps>): boolean {
 
 export async function candidateFromGps(gps: PhotoGps, signal: AbortSignal): Promise<PlaceGuess> {
   const overseas = outsideKakaoArea(gps);
-  let region = overseas ? '해외 촬영 위치 (국가·지역 미확인)' : '사진에 기록된 위치';
+  let name = '장소 이름 입력 필요';
+  let region = overseas ? '해외' : '지역 확인 필요';
   let countryCode: string | undefined;
   if (!overseas) {
     try {
       const result = await kakaoLookup('geo/coord2regioncode', { x: String(gps.lng), y: String(gps.lat) }, signal);
-      const parsed = z.object({ documents: z.array(z.object({ address_name: z.string() })) }).parse(result);
+      const parsed = z.object({ documents: z.array(z.object({ address_name: z.string().trim().min(1).max(190) })) }).parse(result);
       const address = parsed.documents[0]?.address_name;
-      if (address) { region = `대한민국 ${address}`; countryCode = 'KR'; }
-    } catch { /* GPS itself is useful even when reverse geocoding is unavailable. */ }
+      if (address) { name = address; region = `대한민국 ${address}`; countryCode = 'KR'; }
+    } catch { /* Coordinates alone are not a verified place name or country. */ }
   }
-  return { name: '사진 촬영 위치', region, ...(countryCode ? { country_code: countryCode } : {}), ...gps, confidence: 1, reason: '사진에 기록된 GPS 좌표를 그대로 사용했습니다. 신뢰도는 촬영 좌표에 대한 값이며, 국가·명소 인식의 확신을 뜻하지 않습니다. 촬영 지점은 사진 속 명소의 실제 위치와 다를 수 있습니다.' };
+  return { name, coordinate_source: 'gps', region, ...(countryCode ? { country_code: countryCode } : {}), ...gps, confidence: countryCode ? 1 : 0,
+    reason: countryCode ? '사진의 GPS 좌표를 그대로 사용하고 카카오 역지오코딩에서 확인한 지역 주소를 표시합니다. 주소 확인 결과이며 사진 속 명소의 이름을 인식한 것은 아닙니다. 촬영 지점은 사진 속 명소의 실제 위치와 다를 수 있습니다.'
+      : '사진의 GPS 좌표는 있지만 실제 장소 이름이나 주소를 확인하지 못했습니다. 장소 이름과 국가·지역을 입력해 주세요. 촬영 지점은 사진 속 명소의 실제 위치와 다를 수 있습니다.',
+  };
 }
 
 export async function fillCandidateCoordinates(candidate: PlaceGuess, signal: AbortSignal): Promise<PlaceGuess> {
-  if ((candidate.lat !== undefined && candidate.lng !== undefined) || candidate.confidence === 0 || outsideKakaoArea(candidate) || (candidate.country_code && candidate.country_code !== 'KR')) return candidate;
-  // Country-prefixed regions prevent global names from resolving to Korean namesakes.
-  if (!/^(대한민국|한국|South Korea|Republic of Korea)(?:\s|[,·/-]|$)/i.test(candidate.region)) return candidate;
+  if (candidate.confidence === 0 || (candidate.country_code && candidate.country_code !== 'KR')) return candidate;
+  const regionScope = classifyPlace({ ...candidate, country_code: undefined, lat: undefined, lng: undefined });
+  if (regionScope === 'international' || (candidate.country_code !== 'KR' && regionScope !== 'domestic')) return candidate;
+  // AI point estimates may be wrong; named candidates are verified against actual search results.
+  if (candidate.coordinate_source !== 'ai' && outsideKakaoArea(candidate)) return candidate;
   try {
-    const result = await kakaoLookup('search/keyword', { query: `${candidate.region} ${candidate.name}`.trim(), size: '1' }, signal);
-    const parsed = z.object({ documents: z.array(z.object({ x: z.coerce.number().min(-180).max(180), y: z.coerce.number().min(-90).max(90) })) }).parse(result);
-    const match = parsed.documents[0];
-    if (match) return { ...candidate, lat: match.y, lng: match.x };
-  } catch { /* Preserve uncertainty and the candidate when local search is unavailable. */ }
+    const verification = await verifyDomesticPlace(candidate, 0, signal);
+    const resolved = verification.check.resolved;
+    if (verification.check.status === 'verified' && resolved && verification.reference) {
+      return { ...candidate, name: resolved.name, region: resolved.region, country_code: resolved.country_code,
+        lat: resolved.lat, lng: resolved.lng, coordinate_source: 'kakao',
+        reason: `${candidate.reason}\n카카오 검색의 장소 이름·주소·좌표와 대조했습니다. 사진 속 장소라는 확신도는 AI 추정을 유지합니다.`.slice(0, 2000),
+      };
+    }
+  } catch { /* Keep the original named guess and its uncertainty when lookup is unavailable. */ }
   return candidate;
 }

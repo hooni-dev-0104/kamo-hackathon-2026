@@ -112,9 +112,11 @@ test('foreign GPS preserves exact coordinates without querying Kakao', async () 
       const candidate = await candidateFromGps(gps, new AbortController().signal);
       assert.equal(candidate.lat, gps.lat);
       assert.equal(candidate.lng, gps.lng);
-      assert.equal(candidate.name, '사진 촬영 위치');
+      assert.equal(candidate.name, '장소 이름 입력 필요');
+      assert.equal(candidate.confidence, 0);
       assert.equal(candidate.country_code, undefined);
-      assert.match(candidate.region, /국가·지역 미확인/);
+      assert.equal(candidate.region, '해외');
+      assert.equal(candidate.coordinate_source, 'gps');
       assert.match(candidate.reason, /촬영 지점.*명소.*다를 수/);
     }
     assert.equal(calls, 0);
@@ -151,7 +153,7 @@ test('domestic GPS and explicitly Korean candidates retain Kakao lookup', async 
   process.env.KAKAO_REST_KEY = 'test';
   global.fetch = async (input) => {
     urls.push(String(input));
-    return Response.json({ documents: [{ address_name: '서울특별시 종로구', x: '126.978', y: '37.5665' }] });
+    return Response.json({ documents: [{ id: 'gwanghwamun', place_name: '광화문', category_name: '여행 > 관광명소', address_name: '서울특별시 종로구', x: '126.978', y: '37.5665' }] });
   };
   try {
     const gps = { lat: 37.5665123, lng: 126.9784567 };
@@ -159,10 +161,13 @@ test('domestic GPS and explicitly Korean candidates retain Kakao lookup', async 
     assert.equal(fromGps.lat, gps.lat);
     assert.equal(fromGps.lng, gps.lng);
     assert.equal(fromGps.region, '대한민국 서울특별시 종로구');
+    assert.equal(fromGps.name, '서울특별시 종로구');
     assert.equal(fromGps.country_code, 'KR');
     const fromName = await fillCandidateCoordinates({ name: '광화문', region: '대한민국 서울', confidence: 0.8, reason: '성문 형태' }, new AbortController().signal);
     assert.equal(fromName.lat, 37.5665);
     assert.equal(fromName.lng, 126.978);
+    assert.equal(fromName.coordinate_source, 'kakao');
+    assert.equal(fromName.confidence, 0.8);
     assert.equal(urls.length, 2);
     assert.match(urls[0], /coord2regioncode/);
     assert.match(urls[1], /search\/keyword/);
@@ -174,11 +179,11 @@ test('domestic GPS and explicitly Korean candidates retain Kakao lookup', async 
 
 test('analysis route uses worldwide vision and preserves an overseas candidate', async () => {
   const { POST } = await import('../app/api/analyze/route');
-  const keys = ['GEMINI_API_KEY', 'GEMINI_MODEL', 'KAKAO_REST_KEY'] as const;
+  const keys = ['AI_PROVIDER', 'GEMINI_API_KEY', 'GEMINI_MODEL', 'KAKAO_REST_KEY'] as const;
   const previous = keys.map((key) => process.env[key]);
   const previousFetch = global.fetch;
   let calls = 0;
-  Object.assign(process.env, { GEMINI_API_KEY: 'test', GEMINI_MODEL: 'test', KAKAO_REST_KEY: 'test' });
+  Object.assign(process.env, { AI_PROVIDER: 'gemini', GEMINI_API_KEY: 'test', GEMINI_MODEL: 'test', KAKAO_REST_KEY: 'test' });
   const candidate = { name: '에펠탑', region: '프랑스 파리', country_code: 'FR', lat: 48.8584, lng: 2.2945, confidence: 0.93, reason: '철제 격자 탑 형태가 보입니다. 좌표는 명소 중심의 대략적 추정입니다.' };
   global.fetch = async (input, init) => {
     calls++;
@@ -198,7 +203,7 @@ test('analysis route uses worldwide vision and preserves an overseas candidate',
     const response = await POST(upload());
     assert.equal(response.status, 200);
     const body = await response.json();
-    assert.deepEqual(body.candidates, [candidate]);
+    assert.deepEqual(body.candidates, [{ ...candidate, coordinate_source: 'ai' }]);
     assert.equal(body.usedExif, false);
     assert.equal(body.isDemo, undefined);
     assert.equal(calls, 1);

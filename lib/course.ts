@@ -189,7 +189,7 @@ export function validateCourse(generated: GeneratedCourse, input: CourseInput, c
       name: selectedAnchor?.name ?? candidate?.name ?? stop.name, address: index === 0 && result.origin_departure && context.origin ? context.origin.address : selectedAnchor?.region ?? candidate?.address ?? 'AI 추정 장소 · 정확한 주소 확인 필요',
       lat: selectedAnchor?.lat ?? candidate?.lat ?? stop.lat, lng: selectedAnchor?.lng ?? candidate?.lng ?? stop.lng,
       ...(anchorReference ? { place_reference: anchorReference } : candidate ? { place_reference: { provider: 'kakao_local' as const, id: candidate.id, category: candidate.category } } : {}),
-      description: `${stop.description}\n${index === 0 && result.origin_departure && context.origin ? '카카오 검색으로 확인한 출발지' : anchorReference ? '카카오로 확인한 방문 장소 · 영업정보는 방문 전 확인해 주세요.' : candidate ? '카카오 검색 장소 · 영업정보는 방문 전 확인해 주세요.' : LOCATION_LABEL}`,
+      description: `${stop.description}\n${index === 0 && result.origin_departure && context.origin ? '카카오 검색으로 확인한 출발지' : anchorReference ? '카카오로 확인한 방문 장소 · 영업정보는 방문 전 확인해 주세요.' : anchor?.coordinate_source === 'gps' ? '사진의 촬영 좌표를 기준으로 한 위치입니다. 사진 속 명소와 다를 수 있습니다.' : candidate ? '카카오 검색 장소 · 영업정보는 방문 전 확인해 주세요.' : LOCATION_LABEL}`,
       ...(stop.source_place_index === undefined ? {} : { source_place_index: stop.source_place_index }),
       ...(stop.source_waypoint_index === undefined ? {} : { source_waypoint_index: stop.source_waypoint_index }),
       ...(hasNext ? {
