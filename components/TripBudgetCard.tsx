@@ -10,7 +10,7 @@ function duration(minutes: number | null) {
 
 export function TripBudgetCard({ course }: { course: Course }) {
   const budget = getTripBudget(course);
-  const anchors = course.stops.filter(stop => stop.source_place_index !== undefined && stop.place_reference);
+  const anchors = course.stops.filter(stop => (stop.source_place_index !== undefined || stop.source_waypoint_index !== undefined) && stop.place_reference);
   const parkingLinks = anchors.filter((stop, index) => anchors.findIndex(other => other.place_reference!.id === stop.place_reference!.id) === index);
   const hasCar = budget.verifiedDrivingLegCount > 0 || course.stops.some(stop => stop.transport_route_status === 'unavailable');
   return <section className="trip-budget-card" aria-label="일정 구성 근거">

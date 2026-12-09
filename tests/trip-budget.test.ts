@@ -70,3 +70,9 @@ test('safe older explicit car evidence can match without a route status, and sta
  const result=getTripBudget(input);assert.equal(result.verifiedDrivingLegCount,1);assert.equal(result.extended,false);assert.equal(result.extensionReason,null);
  input.day_count=1;assert.equal(getTripBudget(input).dayCount,2);
 });
+
+test('a requested text waypoint keeps its minimum visit time in the final budget',()=>{
+ const plan=course();plan.pace='relaxed';plan.waypoints=[{name:'카페',region:'대한민국 서울',confidence:1,reason:'직접 추가'}];
+ plan.stops[3]={...plan.stops[3],source_waypoint_index:0,visit_duration_minutes:undefined};
+ const budget=getTripBudget(plan);assert.equal(budget.totalVisitMinutes,150);assert.equal(budget.days[1].totalVisitMinutes,105);assert.equal(budget.unknownVisitCount,0);
+});

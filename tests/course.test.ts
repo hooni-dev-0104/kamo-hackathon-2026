@@ -110,16 +110,16 @@ test('prompt carries all global places, day count, unified clock and compact est
  assert.match(prompt,/국제 이동/);assert.match(prompt,/60자 이하/);
 });
 test('request limit counts UTF-8 bytes, including streamed bodies without Content-Length', async () => {
-  const request=new Request('http://localhost/api/course',{method:'POST',body:'가'.repeat(6000)});
+  const request=new Request('http://localhost/api/course',{method:'POST',body:'가'.repeat(12000)});
   await assert.rejects(readCourseBody(request,new AbortController().signal),CourseInputTooLargeError);
-  const boundary=new Request('http://localhost/api/course',{method:'POST',body:'a'.repeat(16000)});
-  assert.equal((await readCourseBody(boundary,new AbortController().signal)).length,16000);
+  const boundary=new Request('http://localhost/api/course',{method:'POST',body:'a'.repeat(32000)});
+  assert.equal((await readCourseBody(boundary,new AbortController().signal)).length,32000);
 });
 
 test('oversized Content-Length is rejected without reading the stream', async () => {
   let read=false;
   const body=new ReadableStream<Uint8Array>({pull(){read=true;}},{highWaterMark:0});
-  const request=new Request('http://localhost/api/course',{method:'POST',body,duplex:'half',headers:{'content-length':'16001'}} as RequestInit);
+  const request=new Request('http://localhost/api/course',{method:'POST',body,duplex:'half',headers:{'content-length':'32001'}} as RequestInit);
   await assert.rejects(readCourseBody(request,new AbortController().signal),CourseInputTooLargeError);
   assert.equal(read,false);
 });

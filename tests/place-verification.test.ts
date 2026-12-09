@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
-import { verifyDomesticPlace, collectDomesticPlaces, PlaceVerificationError, resolveOrigin, OriginResolutionError } from '../lib/kakao';
+import { verifyDomesticPlace, collectDomesticPlaces, PlaceVerificationError, resolveOrigin } from '../lib/kakao';
 
 const place = { name: '감천문화마을', region: '대한민국 부산', country_code: 'KR', lat: 35.0975, lng: 129.0106, confidence: 0.8, reason: '사진' };
 const doc = { id: '1234', place_name: place.name, address_name: '부산 사하구 감내2로 203', category_name: '여행 > 관광,명소', category_group_code: '', x: 129.0107, y: 35.0976, distance: 0 };
@@ -50,7 +50,9 @@ test('unverified anchors stop course POI collection and expose indexed issues', 
   assert.ok(calls.mock.calls.every(call => new URL(String(call.arguments[0])).pathname.endsWith('/keyword.json')));
 });
 
-test('a unique unrelated origin is not accepted merely because it is the only result', async t => {
+test('origin fallback may select an actual ranked candidate without relaxing photo verification', async t => {
   useSearch(t, [doc]);
-  await assert.rejects(resolveOrigin('서울역'), OriginResolutionError);
+  const origin = await resolveOrigin('서울역');
+  assert.equal(origin.name, doc.place_name); assert.equal(origin.lat, doc.y); assert.equal(origin.lng, doc.x);
+  assert.equal(origin.autoSelected, true); assert.equal(origin.selectionSource, 'search');
 });

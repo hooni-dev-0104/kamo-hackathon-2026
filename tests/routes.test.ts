@@ -90,7 +90,7 @@ test('mixed and unknown place scopes return Korean 400 before providers or sampl
  const foreign={name:'에펠탑',region:'프랑스 파리',country_code:'FR',confidence:1,reason:'사진'};
  for(const suffix of ['', '?demo=1']){
   const mixed=await course(new Request(`http://localhost/api/course${suffix}`,{method:'POST',body:JSON.stringify({places:[domestic,foreign],origin:'서울',departureTime:'07:00',dayCount:1})}));
-  assert.equal(mixed.status,400);assert.equal((await mixed.json()).error,'국내와 해외 사진을 나눠서 일정을 만들어 주세요.');
+  assert.equal(mixed.status,400);assert.equal((await mixed.json()).error,'국내와 해외 사진 장소·경유지를 함께 넣을 수 없습니다. 범위를 나눠서 일정을 만들어 주세요.');
   const unknown=await course(new Request(`http://localhost/api/course${suffix}`,{method:'POST',body:JSON.stringify({places:[{name:'타워',region:'도시',confidence:0.4,reason:'불명'}],origin:'서울',departureTime:'07:00'})}));
   assert.equal(unknown.status,400);const result=await unknown.json();assert.match(result.error,/국가/);assert.equal(result.isDemo,undefined);
  }

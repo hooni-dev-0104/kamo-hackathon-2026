@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { createServerSupabase } from '@/lib/supabase-server';
 import { CourseSchema } from '@/lib/types';
+import { EditableCourseView } from '@/components/EditableCourseView';
 import { CourseView } from '@/components/CourseView';
 import { ShareButton } from '@/components/ShareButton';
 import { getSample } from '@/lib/samples';
@@ -18,5 +19,5 @@ export default async function SharedCourse({params,searchParams}:{params:Promise
  if(error)return <main className="page-container"><h1>잠시 후 다시 방문해 주세요.</h1><p>코스를 불러오는 중 연결이 끊겼어요.</p><Link href="/">홈으로</Link></main>;
  if(!data)notFound();
  const course=CourseSchema.safeParse(data.course);if(!course.success)notFound();
- return <main className="page-container">{photoFailed&&<p className="notice">코스는 저장했지만 사진을 저장하지 못했어요. 공유 코스는 정상적으로 사용할 수 있어요.</p>}<CourseView course={course.data}><ShareButton/></CourseView><Link href="/">사진 한 장으로 나도 여행 만들기 →</Link></main>;
+ return <main className="page-container">{photoFailed&&<p className="notice">코스는 저장했지만 사진을 저장하지 못했어요. 공유 코스는 정상적으로 사용할 수 있어요.</p>}<EditableCourseView key={id} course={course.data}/><Link href="/">사진 한 장으로 나도 여행 만들기 →</Link></main>;
 }

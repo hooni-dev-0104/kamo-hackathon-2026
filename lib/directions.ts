@@ -52,8 +52,8 @@ function limitPoints(points: Point[], limit: number): Point[] {
 
 const absoluteMinutes = (stop: CourseStop) => ((stop.day ?? 1) - 1) * 1440 + Number(stop.time.slice(0, 2)) * 60 + Number(stop.time.slice(3));
 function visitFloor(stop: CourseStop, course: Course): number {
-  return course.pace ? Math.max(stop.visit_duration_minutes ?? 0, getVisitMinutes(stop.type, stop.source_place_index !== undefined, course.pace))
-    : stop.visit_duration_minutes ?? (stop.source_place_index !== undefined ? 30 : 0);
+  return course.pace ? Math.max(stop.visit_duration_minutes ?? 0, getVisitMinutes(stop.type, (stop.source_place_index !== undefined || stop.source_waypoint_index !== undefined), course.pace))
+    : stop.visit_duration_minutes ?? (stop.source_place_index !== undefined || stop.source_waypoint_index !== undefined ? 30 : 0);
 }
 
 // Remove only verified excess car time; retain the original visit/wait gap on every leg.

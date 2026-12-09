@@ -93,7 +93,7 @@ test('preflight route bounds malformed and oversized input before providers', as
   const fetch = t.mock.method(globalThis, 'fetch', async () => { throw new Error('No API expected'); });
   const invalid = await POST(new Request('http://localhost/api/preflight', { method: 'POST', body: '{}' }));
   assert.equal(invalid.status, 400);
-  const oversized = await POST(new Request('http://localhost/api/preflight', { method: 'POST', body: 'a'.repeat(16001) }));
+  const oversized = await POST(new Request('http://localhost/api/preflight', { method: 'POST', body: 'a'.repeat(32001) }));
   assert.equal(oversized.status, 413); assert.equal(fetch.mock.callCount(), 0);
 });
 

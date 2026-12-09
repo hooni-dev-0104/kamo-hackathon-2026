@@ -81,7 +81,7 @@ export function getTripBudget(course: Course): TripBudget {
       if (bucket.lastTime === null || stop.time > bucket.lastTime) bucket.lastTime = stop.time;
     }
     const visit = known(stop.visit_duration_minutes) ? stop.visit_duration_minutes
-      : course.pace ? getVisitMinutes(stop.type, stop.source_place_index !== undefined, course.pace) : undefined;
+      : course.pace ? getVisitMinutes(stop.type, stop.source_place_index !== undefined || stop.source_waypoint_index !== undefined, course.pace) : undefined;
     if (known(visit)) { bucket.visits += visit; bucket.knownVisits++; }
     else bucket.unknownVisitCount++;
     if (index < course.stops.length - 1) addLeg(day, stop.transport_duration_minutes, stop);
