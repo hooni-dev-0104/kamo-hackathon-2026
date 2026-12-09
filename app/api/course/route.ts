@@ -4,7 +4,7 @@ import { generateJSON } from '@/lib/llm';
 import { getTripScope } from '@/lib/place-scope';
 import { collectDomesticPlaces, OriginResolutionError, PlaceVerificationError } from '@/lib/kakao';
 import { enrichDirections } from '@/lib/directions';
-import { CourseInputSchema, CourseInputTooLargeError, CourseGenerationSchema, coursePrompt, fitCourseToTravelTimes, readCourseBody, validateCourse, type CourseInput } from '@/lib/course';
+import { CourseInputSchema, CourseInputTooLargeError, FixedDurationError, CourseGenerationSchema, coursePrompt, applyDurationLimit, fitCourseToTravelTimes, readCourseBody, validateCourse, type CourseInput } from '@/lib/course';
 
 export const maxDuration = 60;
 
@@ -29,12 +29,18 @@ export async function POST(request: Request) {
     const context = { planningSource: domestic ? 'kakao' as const : 'llm' as const, candidates: domestic?.candidates, origin: domestic?.origin, allowSouvenirs: domestic?.allowSouvenirs, anchorReferences: domestic?.anchorReferences };
     const generated = await generateJSON({
       prompt: coursePrompt(generationInput, context), schema: CourseGenerationSchema, signal,
-      validate: result => { validateCourse(result, generationInput, context); return result; },
+      validate: result => {
+        try { validateCourse(result, generationInput, context); }
+        catch (error) { if (!(error instanceof FixedDurationError)) throw error; }
+        // Preserve the typed hard-limit error in the final validation outside the LLM wrapper.
+        return result;
+      },
     });
     const planned = validateCourse(generated, generationInput, context);
-    const course = fitCourseToTravelTimes(domestic ? await enrichDirections(planned, signal) : planned);
+    const course = applyDurationLimit(fitCourseToTravelTimes(domestic ? await enrichDirections(planned, signal) : planned));
     return NextResponse.json({ course }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
+    if (error instanceof FixedDurationError) return NextResponse.json({ error: error.message, code: error.code }, { status: 422 });
     if (error instanceof PlaceVerificationError) return NextResponse.json({ error: error.message, issues: error.issues }, { status: 422 });
     if (error instanceof OriginResolutionError) return NextResponse.json({ error: error.message }, { status: 422 });
     return NextResponse.json({ course: getSample(sampleRegion), isDemo: true, message: '선택한 모든 여행지와 기간에 맞는 일정을 완성하지 못했어요. 준비된 샘플이며 요청한 장소·기간의 실제 생성 결과가 아니에요.' }, { headers: { 'Cache-Control': 'no-store' } });

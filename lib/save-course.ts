@@ -1,11 +1,15 @@
 'use client';
 import { createBrowserSupabase } from './supabase';
+import { readApiResponse } from './api-response';
+import { z } from 'zod';
 import type { Course } from './types';
 export async function saveCourse(course: Course, photo: File | File[] | null) {
  const photos=photo ? (Array.isArray(photo)?photo:[photo]) : [];
  const response=await fetch('/api/courses',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({course}),signal:AbortSignal.timeout(25000)});
- const result=await response.json();
- if(!response.ok||!result.id)throw Error(result.error||'코스를 저장하지 못했어요.');
+ const parsed=z.object({id:z.string().uuid()}).safeParse(await readApiResponse(response,'일정 저장'));
+ if(!parsed.success)throw new Error('저장 결과를 확인하지 못했습니다. 다시 시도해 주세요.');
+ const result=parsed.data;
+
  let photoFailed=false;
  const supabase=createBrowserSupabase();
  if(supabase&&photos.length){

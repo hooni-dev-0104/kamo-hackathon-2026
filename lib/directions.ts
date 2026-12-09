@@ -74,7 +74,7 @@ function reflowShorterCarLegs(original: Course, enriched: Course, legs: (Leg | n
     return { ...stop, day: Math.floor(adjusted / 1440) + 1, time: `${String(Math.floor(adjusted % 1440 / 60)).padStart(2, '0')}:${String(adjusted % 60).padStart(2, '0')}` };
   });
   if (!removedMinutes) return enriched;
-  const requestedDays = original.requested_day_count ?? original.day_count ?? 1;
+  const requestedDays = original.duration_mode === 'fixed' ? 1 : original.requested_day_count ?? original.day_count ?? 1;
   // A requested final day must still contain a visit, not only a duration badge.
   const lastIndex = stops.length - 1;
   if (stops[lastIndex].day < requestedDays) stops[lastIndex] = { ...stops[lastIndex], day: requestedDays, time: '09:00' };

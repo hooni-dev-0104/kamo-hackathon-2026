@@ -61,3 +61,14 @@ test('canonical mapping rejects broken photo references', () => {
   assert.throws(() => mapResolvedPhotoPlaces([base], [1]));
   assert.throws(() => mapResolvedPhotoPlaces([base], [-1]));
 });
+test('photo priority order determines each unique place priority and preserves duplicate photos', () => {
+  const other = { ...base, name: '두 번째 장소' };
+  const original = mapPhotoPlaces([base, other, base]);
+  assert.equal(original.places[0].name, base.name);
+  const reprioritized = mapPhotoPlaces([other, base, base]);
+  assert.equal(reprioritized.places[0].name, other.name);
+  assert.deepEqual(reprioritized.indices, [0, 1, 1]);
+  const canonical = mapResolvedPhotoPlaces(reprioritized.places, reprioritized.indices);
+  assert.equal(canonical.places[0].name, other.name);
+  assert.deepEqual(canonical.indices, [0, 1, 1]);
+});
