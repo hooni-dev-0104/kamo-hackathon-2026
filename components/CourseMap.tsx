@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import { koreanMapEmbedUrl, koreanMapSearchUrl } from '@/lib/map-links';
 import type { Course } from '@/lib/types';
 
 type LatLng = object;
@@ -63,9 +64,6 @@ export function CourseMap({course}:{course:Course}) {
  const domestic=course.planning_source!=='llm'&&course.stops.every(point=>point.lat>=33&&point.lat<=39&&point.lng>=124&&point.lng<=132);
  if(domestic)return <DomesticCourseMap course={course}/>;
  const points=course.stops;
- const minLat=Math.max(-85,Math.min(...points.map(p=>p.lat))-.08),maxLat=Math.min(85,Math.max(...points.map(p=>p.lat))+.08);
- const minLng=Math.max(-180,Math.min(...points.map(p=>p.lng))-.08),maxLng=Math.min(180,Math.max(...points.map(p=>p.lng))+.08);
  const first=points.find(p=>p.source_place_index!==undefined)??points[0];
- const query=new URLSearchParams({bbox:`${minLng},${minLat},${maxLng},${maxLat}`,layer:'mapnik',marker:`${first.lat},${first.lng}`});
- return <div className="global-map"><div className="map-shell"><iframe title="해외 여행 지도" src={`https://www.openstreetmap.org/export/embed.html?${query}`} loading="lazy" referrerPolicy="no-referrer" className="world-map-frame"/><p className="map-caption">첫 방문 장소를 표시합니다. 위치·이동 시간은 AI 추정치입니다.</p></div><ol className="global-map-links">{(course.places??[course.place]).map((place,index)=>({place,index})).filter(({index})=>!course.skipped_places?.some(skipped=>skipped.source_place_index===index)).map(({place,index})=><li key={index}><a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place.name+' '+place.region)}`} target="_blank" rel="noreferrer">{index+1}. {place.name} ↗</a></li>)}</ol></div>;
+ return <div className="global-map"><div className="map-shell"><iframe title="한국어 해외 여행 지도" src={koreanMapEmbedUrl(first.lat,first.lng)} loading="lazy" referrerPolicy="strict-origin-when-cross-origin" className="world-map-frame"/><p className="map-caption">한국어 지도에 첫 방문 장소를 표시합니다. 일부 지명은 현지어로 표시될 수 있으며 위치·이동 시간은 AI 추정치입니다.</p></div><ol className="global-map-links">{(course.places??[course.place]).map((place,index)=>({place,index})).filter(({index})=>!course.skipped_places?.some(skipped=>skipped.source_place_index===index)).map(({place,index})=><li key={index}><a href={koreanMapSearchUrl(place.name+' '+place.region)} target="_blank" rel="noreferrer">{index+1}. {place.name} ↗</a></li>)}</ol></div>;
 }
