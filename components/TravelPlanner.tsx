@@ -3,16 +3,19 @@ import Image from 'next/image';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { saveCourse } from '@/lib/save-course';
-import { hasSupabase } from '@/lib/supabase';
 import { classifyPlace, getTripScope } from '@/lib/place-scope';
+import { mapPhotoPlaces } from '@/lib/photo-places';
 import { AnalyzeResponseSchema, CourseSchema, type Course, type PlaceGuess } from '@/lib/types';
 import { getSample } from '@/lib/samples';
 import { prepareImage } from '@/lib/image';
 import { CourseView } from './CourseView';
 import { Scenery } from './Scenery';
 import { Icon } from './Icon';
+import { PhotoPlaceConfirmation } from './PhotoPlaceConfirmation';
+import { PhotoCourseMapping } from './PhotoCourseMapping';
+import { TRAVEL_PACES, type TravelPace } from '@/lib/travel-pace';
 
-type TravelPhoto = { id: string; file: File; preview: string; candidates: PlaceGuess[]; selected: PlaceGuess | null; error?: string };
+type TravelPhoto = { id: string; file: File; preview: string; candidates: PlaceGuess[]; selected: PlaceGuess | null; confirmed: boolean; error?: string };
 const destinations = [{id:'jeju',name:'제주',caption:'성산 주변 하루 코스'},{id:'busan',name:'부산',caption:'해운대 주변 하루 코스'},{id:'gangneung',name:'강릉',caption:'강릉 하루 코스'},{id:'world',name:'파리 · 런던',caption:'해외 3일 코스'}];
 
 export function TravelPlanner({ initialDemo = false, initialRegion = 'jeju', initialAuthError = false }: { initialDemo?: boolean; initialRegion?: string; initialAuthError?: boolean }) {
@@ -22,6 +25,8 @@ export function TravelPlanner({ initialDemo = false, initialRegion = 'jeju', ini
   const [origin,setOrigin] = useState('');
   const [departureTime,setDepartureTime] = useState('');
   const [dayCount,setDayCount] = useState(1);
+  const [pace,setPace] = useState<TravelPace>('balanced');
+  const [resultPhotos,setResultPhotos] = useState<{files:File[];indices:number[]}>({files:[],indices:[]});
   const [photos,setPhotos] = useState<TravelPhoto[]>([]);
   const [manualNames,setManualNames] = useState<Record<string,string>>({});
   const [manualScopes,setManualScopes] = useState<Record<string,string>>({});
@@ -34,13 +39,14 @@ export function TravelPlanner({ initialDemo = false, initialRegion = 'jeju', ini
   const resultRef = useRef<HTMLDivElement>(null);
   const previewUrls = useRef(new Set<string>());
   const readyToUpload = Boolean(origin.trim() && departureTime);
-  const selectedPlaces = photos.flatMap(photo=>photo.selected?[photo.selected]:[]).filter((place,index,all)=>all.findIndex(other=>other.name.trim().toLowerCase()===place.name.trim().toLowerCase()&&other.region.trim()===place.region.trim())===index);
-  const tripScope=getTripScope(selectedPlaces);
-  const readyToCreate = readyToUpload && photos.length>0 && photos.every(photo=>photo.selected) && (tripScope==='domestic'||tripScope==='international');
+  const allSelectedPlaces = photos.flatMap(photo=>photo.selected?[photo.selected]:[]);
+  const tripScope=getTripScope(allSelectedPlaces);
+  const {places:selectedPlaces,indices:photoPlaceIndices}=mapPhotoPlaces(photos.map(photo=>photo.selected));
+  const readyToCreate = readyToUpload && photos.length>0 && photos.every(photo=>photo.selected&&photo.confirmed) && (tripScope==='domestic'||tripScope==='international');
   useEffect(()=>{const urls=previewUrls.current;return()=>{for(const url of urls)URL.revokeObjectURL(url);urls.clear();};},[]);
 
   function showDemo(region:string) {
-    setCourse(getSample(region));setSelectedRegion(region);setIsDemo(true);setMessage('');
+    setCourse(getSample(region));setResultPhotos({files:[],indices:[]});setSelectedRegion(region);setIsDemo(true);setMessage('');
     setTimeout(()=>resultRef.current?.scrollIntoView({behavior:'smooth',block:'start'}),80);
   }
   function removePhoto(id:string) {
@@ -49,7 +55,7 @@ export function TravelPlanner({ initialDemo = false, initialRegion = 'jeju', ini
     setPhotos(current=>current.filter(item=>item.id!==id));
   }
   function selectPlace(id:string,place:PlaceGuess) {
-    setPhotos(current=>current.map(photo=>photo.id===id?{...photo,selected:place,error:undefined}:photo));
+    setPhotos(current=>current.map(photo=>photo.id===id?{...photo,selected:place,confirmed:false,error:undefined}:photo));
   }
   async function addPhotos(files:File[]) {
     if(!files.length)return;
@@ -62,7 +68,7 @@ export function TravelPlanner({ initialDemo = false, initialRegion = 'jeju', ini
       try {
         const prepared=await prepareImage(files[index]);
         const preview=URL.createObjectURL(prepared.file);previewUrls.current.add(preview);
-        setPhotos(current=>[...current,{id,file:prepared.file,preview,candidates:[],selected:null}]);
+        setPhotos(current=>[...current,{id,file:prepared.file,preview,candidates:[],selected:null,confirmed:false}]);
         try {
           const form=new FormData();form.append('image',prepared.file);
           if(prepared.gps)form.append('gps',JSON.stringify(prepared.gps));
@@ -73,7 +79,7 @@ export function TravelPlanner({ initialDemo = false, initialRegion = 'jeju', ini
           if(result.isDemo)throw new Error('사진의 장소를 확인하지 못했습니다. 장소를 직접 입력해 주세요.');
           const candidates=[...result.candidates].sort((a,b)=>b.confidence-a.confidence);
           const selected=candidates[0].confidence>=.7?candidates[0]:null;
-          setPhotos(current=>current.map(photo=>photo.id===id?{...photo,candidates,selected}:photo));
+          setPhotos(current=>current.map(photo=>photo.id===id?{...photo,candidates,selected,confirmed:false}:photo));
         } catch(error) {
           setPhotos(current=>current.map(photo=>photo.id===id?{...photo,error:error instanceof Error?error.message:'사진 분석 연결에 실패했습니다. 장소를 직접 입력해 주세요.'}:photo));
         }
@@ -83,22 +89,22 @@ export function TravelPlanner({ initialDemo = false, initialRegion = 'jeju', ini
   }
   async function persist(nextCourse:Course) {
     setSaving(true);
-    try{const saved=await saveCourse(nextCourse,photos.map(photo=>photo.file));router.push(`/c/${saved.id}${saved.photoFailed?'?photo=failed':''}`);}
+    try{const saved=await saveCourse(nextCourse,resultPhotos.files);router.push(`/c/${saved.id}${saved.photoFailed?'?photo=failed':''}`);}
     catch(error){setMessage(error instanceof Error?error.message:'저장에 실패했습니다. 다시 시도해 주세요.');}
     finally{setSaving(false);}
   }
   async function makeCourse() {
     if(!readyToCreate){setMessage('출발 정보를 입력하고 모든 사진의 장소를 확인해 주세요.');return;}
     const places=selectedPlaces;
+    const snapshot={files:photos.map(photo=>photo.file),indices:[...photoPlaceIndices]};
     setBusy('course');setMessage('');
     try {
-      const response=await fetch('/api/course',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({places,origin:origin.trim(),departureTime,dayCount}),signal:AbortSignal.timeout(60000)});
+      const response=await fetch('/api/course',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({places,origin:origin.trim(),departureTime,dayCount,pace,photo_place_indices:snapshot.indices}),signal:AbortSignal.timeout(60000)});
       const data=await response.json();
       if(!response.ok)throw new Error(data.error||'일정을 만들지 못했습니다.');
       const nextCourse=CourseSchema.parse(data.course);
-      setCourse(nextCourse);setIsDemo(Boolean(data.isDemo));setMessage(data.message||'');
+      setCourse(nextCourse);setResultPhotos(data.isDemo?{files:[],indices:[]}:snapshot);setIsDemo(Boolean(data.isDemo));setMessage(data.message||'');
       setTimeout(()=>resultRef.current?.scrollIntoView({behavior:'smooth',block:'start'}),80);
-      if(!data.isDemo&&hasSupabase())await persist(nextCourse);
     } catch(error) {setMessage(`${error instanceof Error?error.message:'일정 생성 연결에 실패했습니다.'} 선택한 장소는 유지됩니다. 다시 시도하거나 샘플 코스를 확인해 주세요.`);}
     finally{setBusy(null);}
   }
@@ -108,19 +114,21 @@ export function TravelPlanner({ initialDemo = false, initialRegion = 'jeju', ini
     <section className="hero"><div className="hero-copy"><h1>사진으로<br/><span>여행 일정 만들기</span></h1><p>국내·해외 사진의 장소를 모두 포함한 일정을 만듭니다.</p><div className="hero-details"><span><Icon name="camera" size={15}/>사진 최대 5장</span><span><Icon name="clock" size={15}/>일정이 빠듯하면 자동 연장</span></div></div><div className="hero-postcards"><div className="postcard-main"><Scenery/><div className="postcard-caption">국내·해외 여행 일정</div></div></div></section>
     <section className="upload-section" aria-label="여행 정보와 사진"><div className="upload-intro"><span className="section-index">01 — 여행 정보</span><h2>출발 정보</h2><p>시간은 출발지 현지 시각 기준으로 입력하세요.</p></div><div className="upload-controls">
       <div className="upload-options"><label htmlFor="origin"><Icon name="transport" size={16}/><span>출발지</span><input id="origin" placeholder="예: 대한민국 서울역" required maxLength={100} value={origin} disabled={working} onChange={event=>setOrigin(event.target.value)}/></label><label htmlFor="departure-time"><Icon name="clock" size={16}/><span>출발시간</span><input id="departure-time" type="time" required value={departureTime} disabled={working} onInput={event=>setDepartureTime(event.currentTarget.value)} onChange={event=>setDepartureTime(event.target.value)}/></label><label htmlFor="trip-days"><span>희망 여행일수</span><select id="trip-days" value={dayCount} disabled={working} onChange={event=>setDayCount(Number(event.target.value))}>{Array.from({length:7},(_,i)=><option key={i+1} value={i+1}>{i+1}일</option>)}</select></label><span>출발지·출발시간은 필수입니다. 이동·방문 시간이 부족하면 최대 14일로 늘립니다.</span></div>
+      <fieldset className="pace-selector" disabled={working}><legend>여행 속도</legend><div>{TRAVEL_PACES.map(option=><label key={option.value} className={pace===option.value?'selected':''}><input type="radio" name="pace" value={option.value} checked={pace===option.value} onChange={()=>setPace(option.value)}/><strong>{option.label}</strong><small>{option.description}</small></label>)}</div></fieldset>
       <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" multiple className="visually-hidden" id="travel-photo" disabled={working||!readyToUpload||photos.length>=5} onChange={event=>void addPhotos(Array.from(event.target.files??[]))}/>
       <button className="upload-box" disabled={working||!readyToUpload||photos.length>=5} onClick={()=>fileRef.current?.click()}><span className="upload-icon"><Icon name="camera" size={26}/></span><span><strong>{photos.length?`사진 추가 (${photos.length}/5)`:'여행지 사진 선택'}</strong><small>JPG, PNG, WEBP · 사진당 5MB 이하 · 여러 장 선택 가능</small></span><span className="upload-arrow"><Icon name="arrow"/></span></button>
     </div></section>
     {message&&<p className="notice" role="status">{message}</p>}
     {working&&<section className="loading-card" role="status" aria-live="polite"><span className="loading-spinner"/><div><h3>{loadingText}</h3><p>{busy==='analyze'?'사진별 장소를 순서대로 확인합니다.':'선택한 장소와 이동·방문 시간을 반영하고 있습니다.'}</p></div></section>}
-    {photos.length>0&&<section className="photo-selection" aria-label="사진별 방문 장소"><div className="section-title-row"><div><span className="section-index">02 — 방문 장소 확인</span><h2>사진별 장소를 확인하세요</h2></div><span className="sample-disclaimer">{photos.filter(photo=>photo.selected).length}/{photos.length}곳 선택됨</span></div><div className="photo-list">{photos.map((photo,index)=><article className="photo-place-card" key={photo.id}>
+    {photos.length>0&&<section className="photo-selection" aria-label="사진별 방문 장소"><div className="section-title-row"><div><span className="section-index">02 — 방문 장소 확인</span><h2>사진별 장소를 확인하세요</h2></div><span className="sample-disclaimer">{photos.filter(photo=>photo.confirmed).length}/{photos.length}장 확인 완료</span></div><div className="photo-list">{photos.map((photo,index)=><article className="photo-place-card" key={photo.id}>
       <div className="photo-place-header"><Image src={photo.preview} alt={`여행 사진 ${index+1}`} width={80} height={80} unoptimized/><div><span>사진 {index+1}</span><h3>{photo.selected?.name??'장소 선택 필요'}</h3><p>{photo.selected?.region??'사진의 장소를 선택하거나 직접 입력하세요.'}{photo.selected&&photo.selected.region!=='해외'&&` · ${classifyPlace(photo.selected)==='domestic'?'국내':classifyPlace(photo.selected)==='international'?'해외':'국가 확인 필요'}`}</p></div><button type="button" className="remove-photo" disabled={working} onClick={()=>removePhoto(photo.id)} aria-label={`사진 ${index+1} 제거`}>제거</button></div>
       {photo.error&&<p className="photo-place-error">{photo.error}</p>}
       {photo.candidates.length>0&&<div className="photo-candidates">{photo.candidates.map((place,i)=><button key={i} type="button" disabled={working||place.confidence===0} aria-pressed={photo.selected===place} onClick={()=>selectPlace(photo.id,place)}><strong>{place.name}</strong><span>{place.region} · 확신도 {Math.round(place.confidence*100)}%</span></button>)}</div>}
-      <details className="manual-place"><summary>장소 직접 입력</summary><div><label htmlFor={`place-${photo.id}`} className="visually-hidden">사진 {index+1}의 장소</label><select aria-label={`사진 ${index+1} 장소 범위`} disabled={working} value={manualScopes[photo.id]??''} onChange={event=>setManualScopes(current=>({...current,[photo.id]:event.target.value}))}><option value="">국내 / 해외 선택</option><option value="domestic">국내</option><option value="international">해외</option></select><input id={`place-${photo.id}`} value={manualNames[photo.id]??''} maxLength={200} placeholder="예: 프랑스 파리 에펠탑" disabled={working} onChange={event=>setManualNames(current=>({...current,[photo.id]:event.target.value}))}/><button type="button" disabled={working||!manualNames[photo.id]?.trim()||!manualScopes[photo.id]} onClick={()=>selectPlace(photo.id,{name:manualNames[photo.id].trim(),region:manualScopes[photo.id]==='domestic'?'대한민국':'해외',...(manualScopes[photo.id]==='domestic'?{country_code:'KR'}:{}),confidence:1,reason:'사용자가 직접 입력한 장소입니다. 위치는 일정 생성 시 추정합니다.'})}>적용</button></div></details>
-    </article>)}</div>{tripScope==='mixed'&&<p className="notice" role="alert">국내와 해외 사진을 나눠서 일정을 만들어 주세요. 서로 다른 범위의 사진을 제거하면 계속할 수 있습니다.</p>}{tripScope==='unknown'&&selectedPlaces.length>0&&<p className="notice" role="status">국가를 확인하지 못한 장소가 있습니다. ‘장소 직접 입력’에서 국내 또는 해외를 선택해 주세요.</p>}{photos.every(photo=>photo.selected)&&selectedPlaces.length<photos.length&&<p className="photo-selection-note">같은 장소의 사진은 한 번의 방문으로 합칩니다.</p>}<p className="photo-selection-note">선택한 장소를 모두 포함합니다. 국내는 카카오 장소·자동차 경로를 참고하고, 해외는 AI 추천과 예상 이동시간을 사용합니다. 실제 운행편·영업시간은 방문 전에 확인하세요.</p><button className="primary-button create-course-button" disabled={working||!readyToCreate} onClick={()=>void makeCourse()}>선택한 {selectedPlaces.length}곳으로 일정 만들기</button></section>}
+      {photo.selected&&<PhotoPlaceConfirmation place={photo.selected} photoNumber={index+1} confirmed={photo.confirmed} disabled={working} onConfirm={()=>setPhotos(current=>current.map(item=>item.id===photo.id?{...item,confirmed:true}:item))} onEdit={()=>{setPhotos(current=>current.map(item=>item.id===photo.id?{...item,confirmed:false}:item));const details=document.getElementById(`manual-${photo.id}`) as HTMLDetailsElement|null;if(details)details.open=true;document.getElementById(`place-${photo.id}`)?.focus();}}/>}
+      <details id={`manual-${photo.id}`} className="manual-place"><summary>장소 직접 입력</summary><div><label htmlFor={`place-${photo.id}`} className="visually-hidden">사진 {index+1}의 장소</label><select aria-label={`사진 ${index+1} 장소 범위`} disabled={working} value={manualScopes[photo.id]??''} onChange={event=>{setManualScopes(current=>({...current,[photo.id]:event.target.value}));setPhotos(current=>current.map(item=>item.id===photo.id?{...item,selected:null,confirmed:false}:item));}}><option value="">국내 / 해외 선택</option><option value="domestic">국내</option><option value="international">해외</option></select><input id={`place-${photo.id}`} value={manualNames[photo.id]??''} maxLength={200} placeholder="예: 프랑스 파리 에펠탑" disabled={working} onChange={event=>{setManualNames(current=>({...current,[photo.id]:event.target.value}));setPhotos(current=>current.map(item=>item.id===photo.id?{...item,selected:null,confirmed:false}:item));}}/><button type="button" disabled={working||!manualNames[photo.id]?.trim()||!manualScopes[photo.id]} onClick={()=>selectPlace(photo.id,{name:manualNames[photo.id].trim(),region:manualScopes[photo.id]==='domestic'?'대한민국':'해외',...(manualScopes[photo.id]==='domestic'?{country_code:'KR'}:{}),confidence:1,reason:'사용자가 직접 입력한 장소입니다. 위치는 일정 생성 시 추정합니다.'})}>적용</button></div></details>
+    </article>)}</div>{tripScope==='mixed'&&<p className="notice" role="alert">국내와 해외 사진을 나눠서 일정을 만들어 주세요. 서로 다른 범위의 사진을 제거하면 계속할 수 있습니다.</p>}{tripScope==='unknown'&&selectedPlaces.length>0&&<p className="notice" role="status">국가를 확인하지 못한 장소가 있습니다. ‘장소 직접 입력’에서 국내 또는 해외를 선택해 주세요.</p>}{photos.every(photo=>photo.selected)&&selectedPlaces.length<photos.length&&<p className="photo-selection-note">같은 장소는 한 번 방문하며, 연결된 사진 번호는 모두 유지합니다.</p>}<p className="photo-selection-note">선택한 장소를 모두 포함합니다. 국내는 카카오 장소·자동차 경로를 참고하고, 해외는 AI 추천과 예상 이동시간을 사용합니다. 실제 운행편·영업시간은 방문 전에 확인하세요.</p><button className="primary-button create-course-button" disabled={working||!readyToCreate} onClick={()=>void makeCourse()}>선택한 {selectedPlaces.length}곳으로 일정 만들기</button></section>}
     {!working&&<section className="sample-section"><div className="section-title-row"><div><span className="section-index">샘플 미리보기</span><h2>샘플 일정</h2></div><span className="sample-disclaimer">업로드한 사진과 무관한 예시입니다.</span></div><div className="destination-grid" aria-label="샘플 여행지">{destinations.map(destination=><button className={`destination-card ${isDemo&&course&&selectedRegion===destination.id?'selected':''}`} key={destination.id} onClick={()=>showDemo(destination.id)}><div className="destination-art"><Scenery region={destination.id}/><span>{destination.id==='world'?'해외 · 3일':'국내 · 1일'}</span></div><div className="destination-copy"><div><h3>{destination.name}</h3><p>{destination.caption}</p></div><span className="destination-arrow"><Icon name="arrow" size={19}/></span></div></button>)}</div></section>}
-    <div ref={resultRef} className="result-anchor">{course&&<CourseView course={course} isDemo={isDemo}>{!isDemo&&<div className="share-actions"><button className="primary-button" disabled={saving} onClick={()=>void persist(course)}>{saving?'저장 중…':'일정 저장하고 공유하기'}</button><small>공유 페이지에는 사진을 표시하지 않습니다. 로그인한 사용자의 사진만 비공개 저장합니다.</small></div>}</CourseView>}</div>
+    <div ref={resultRef} className="result-anchor">{course&&!isDemo&&<PhotoCourseMapping course={course} files={resultPhotos.files} indices={resultPhotos.indices}/>} {course&&<CourseView course={course} isDemo={isDemo}>{!isDemo&&<div className="share-actions"><button className="primary-button" disabled={working} onClick={()=>void persist(course)}>{saving?'저장 중…':'일정 저장하고 공유하기'}</button><small>공유 페이지에는 사진을 표시하지 않습니다. 로그인한 사용자의 사진만 비공개 저장합니다.</small></div>}</CourseView>}</div>
     <footer className="site-footer"><span className="footer-brand">한컷여행</span></footer>
     <div className="mobile-upload-dock"><button disabled={working||!readyToUpload||(photos.length>0&&!readyToCreate)} onClick={()=>photos.length?void makeCourse():fileRef.current?.click()}><Icon name="camera" size={20}/>{working?loadingText:photos.length?`${selectedPlaces.length}곳으로 일정 만들기`:'여행지 사진 선택'}</button></div>
   </main>;
