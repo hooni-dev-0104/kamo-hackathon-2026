@@ -32,7 +32,7 @@ export async function POST(request: Request) {
       validate: result => { validateCourse(result, generationInput, context); return result; },
     });
     const planned = validateCourse(generated, generationInput, context);
-    const course = domestic ? fitCourseToTravelTimes(await enrichDirections(planned, signal)) : planned;
+    const course = fitCourseToTravelTimes(domestic ? await enrichDirections(planned, signal) : planned);
     return NextResponse.json({ course }, { headers: { 'Cache-Control': 'no-store' } });
   } catch {
     return NextResponse.json({ course: getSample(sampleRegion), isDemo: true, message: '선택한 모든 여행지와 기간에 맞는 일정을 완성하지 못했어요. 준비된 샘플이며 요청한 장소·기간의 실제 생성 결과가 아니에요.' }, { headers: { 'Cache-Control': 'no-store' } });

@@ -200,7 +200,7 @@ test('actual driving delays shift following visits, extend days and reject overf
  base.stops[0].transport_duration_minutes=900;
  const adjusted=fitCourseToTravelTimes(base);
  assert.equal(adjusted.stops[0].time,'10:00');assert.equal(adjusted.stops[1].day,2);assert.equal(adjusted.stops[1].time,'01:30');
- assert.equal(adjusted.day_count,2);assert.match(adjusted.extension_reason!,/카카오/);
+ assert.equal(adjusted.day_count,2);assert.match(adjusted.extension_reason!,/이동시간/);
  assert.deepEqual(adjusted.places,base.places);
  const overflow=structuredClone(base);overflow.stops[0].day=14;overflow.stops[0].time='23:00';
  assert.throws(()=>fitCourseToTravelTimes(overflow),/14일/);
