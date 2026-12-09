@@ -41,7 +41,7 @@ test('OpenAI key selects Responses first with strict optional fields, image inpu
  const restore=setup();process.env.OPENAI_API_KEY='openai-test';let calls=0;
  try {
  global.fetch=async(url,init)=>{calls++;assert.equal(url,'https://api.openai.com/v1/responses');const request=JSON.parse(init!.body as string);
- assert.equal(request.model,'gpt-6.2-sol');assert.equal(request.store,false);assert.equal(request.reasoning.effort,'low');assert.equal(request.max_output_tokens,8192);
+ assert.equal(request.model,'gpt-6.1-terra');assert.equal(request.store,false);assert.equal(request.reasoning.effort,'low');assert.equal(request.max_output_tokens,8192);
  assert.equal(request.text.format.type,'json_schema');assert.equal(request.text.format.strict,true);assert.deepEqual(request.text.format.schema.required,['name','lat']);assert.equal(request.text.format.schema.additionalProperties,false);
  assert.deepEqual(request.input[0].content[1],{type:'input_image',image_url:'data:image/jpeg;base64,eA==',detail:'auto'});
  return completed('{"name":"서울","lat":null}');};

@@ -29,7 +29,7 @@ export async function generateJSON<T>({prompt, schema, image, validate, signal}:
           response = await fetch('https://api.openai.com/v1/responses', {
             method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.OPENAI_API_KEY}` }, signal: requestSignal,
             body: JSON.stringify({
-              model: process.env.OPENAI_MODEL || 'gpt-6.2-sol', store: false,
+              model: process.env.OPENAI_MODEL || 'gpt-6.1-terra', store: false,
               input: [{ role: 'user', content: [{ type: 'input_text', text: instruction }, ...(image ? [{ type: 'input_image', image_url: `data:${image.mimeType};base64,${image.data}`, detail: 'auto' }] : [])] }],
               text: { format: { type: 'json_schema', name: 'result', schema: strictSchema, strict: true } },
               reasoning: { effort: 'low' }, max_output_tokens: 8192,
