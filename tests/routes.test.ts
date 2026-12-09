@@ -105,12 +105,17 @@ test('domestic multi-place trips use Kakao POIs and driving geometry, then fit a
  const types=['sight','food','sight','sight','cafe'];
  const names=[places[0].name,'식당','명소',places[1].name,'카페'];
  const ids=['','FD6','AT4','','CE7'];
- const generated={origin_departure:false,initial_transport_duration_minutes:60,day_count:1,title:'부산 여행',summary:'두 장소를 방문해요.',transport_overview:'서울에서 KTX와 택시',stops:names.map((name,index)=>({day:1,time:`${10+index}:00`,type:types[index],name,lat:0,lng:0,description:'방문',transport_mode:'택시',transport_duration_minutes:10,...(index===0?{source_place_index:0}:index===3?{source_place_index:1}:{candidate_id:ids[index]})}))};
+ const generated={origin_departure:true,initial_transport_duration_minutes:60,day_count:1,title:'부산 여행',summary:'두 장소를 방문해요.',transport_overview:'서울에서 KTX와 택시',stops:names.map((name,index)=>({day:1,time:`${10+index}:00`,type:types[index],name,lat:0,lng:0,description:'방문',transport_mode:'택시',transport_duration_minutes:10,...(index===0?{source_place_index:0}:index===3?{source_place_index:1}:{candidate_id:ids[index]})}))};
+ generated.stops.unshift({candidate_id:'',day:1,time:'07:00',type:'transport',name:'서울 출발',lat:0,lng:0,description:'출발',transport_mode:'택시',transport_duration_minutes:10});
  let searches=0,directions=0;
  t.mock.method(globalThis,'fetch',async(input:string|URL|Request)=>{
   const url=new URL(String(input));
   if(url.hostname==='dapi.kakao.com'){
-   searches++;const id=url.searchParams.get('category_group_code')??'market';const name=({FD6:'식당',AT4:'명소',CE7:'카페',market:'시장'} as Record<string,string>)[id];
+   searches++;
+   if(url.searchParams.get('query')==='서울')return Response.json({documents:[{id:'origin',place_name:'서울',address_name:'대한민국 서울',category_name:'지명',x:'127',y:'37.5',distance:'0'}]});
+   const anchor=places.find(place=>url.searchParams.get('query')?.includes(place.name));
+   if(anchor)return Response.json({documents:[{id:anchor.name,place_name:anchor.name,address_name:anchor.region,category_name:'여행 > 관광명소',category_group_code:'AT4',x:String(anchor.lng),y:String(anchor.lat),distance:'0'}]});
+   const id=url.searchParams.get('category_group_code')??'market';const name=({FD6:'식당',AT4:'명소',CE7:'카페',market:'시장'} as Record<string,string>)[id];
    return Response.json({documents:[{id,place_name:name,address_name:`부산 ${name} 주소`,category_name:name,x:'129.17',y:'35.17',distance:'100'}]});
   }
   if(url.hostname==='generativelanguage.googleapis.com')return Response.json({candidates:[{content:{parts:[{text:JSON.stringify(generated)}]}}]});
@@ -121,9 +126,9 @@ test('domestic multi-place trips use Kakao POIs and driving geometry, then fit a
  });
  const response=await course(new Request('http://localhost/api/course',{method:'POST',body:JSON.stringify({places,origin:'서울',departureTime:'07:00',dayCount:1})}));
  assert.equal(response.status,200);const result=await response.json();assert.notEqual(result.isDemo,true);
- assert.equal(searches,12);assert.equal(directions,4);assert.equal(result.course.planning_source,'kakao');
- assert.equal(result.course.stops[1].lat,35.17);assert.equal(result.course.stops[1].address,'부산 식당 주소');
- assert.equal(result.course.stops[1].time,'12:30');assert.equal(result.course.stops[0].transport_duration_minutes,120);
+ assert.ok(searches>=13);assert.equal(directions,5);assert.equal(result.course.planning_source,'kakao');
+ assert.equal(result.course.stops[2].lat,35.17);assert.equal(result.course.stops[2].address,'부산 식당 주소');
+ assert.equal(result.course.stops[2].time,'12:30');assert.equal(result.course.stops[0].transport_duration_minutes,120);assert.equal(result.course.stops[0].lat,37.5);assert.equal(result.course.stops[0].lng,127);assert.match(result.course.stops[0].description,/카카오 검색으로 확인한 출발지/);
  assert.match(result.course.stops[0].transport_to_next,/카카오 길찾기/);assert.ok(result.course.route.length>0);
  assert.deepEqual(result.course.stops.filter((stop:{source_place_index?:number})=>stop.source_place_index!==undefined).map((stop:{source_place_index:number})=>stop.source_place_index),[0,1]);
 });
@@ -132,4 +137,11 @@ test('generic explicitly foreign demo selects the world cache without pretending
  const response=await course(new Request('http://localhost/api/course?demo=1',{method:'POST',body:JSON.stringify({places:[{name:'사용자 선택 명소',region:'해외',confidence:0.5,reason:'수동'}],origin:'서울',departureTime:'07:00',dayCount:1})}));
  const result=await response.json();assert.equal(result.isDemo,true);assert.deepEqual(result.course,getSample('world'));
  assert.match(result.message,/맞춘 결과가 아니/);
+});
+
+test('unresolved domestic origin returns a correction error instead of a sample or guessed coordinates',async t=>{
+ const old=process.env.KAKAO_REST_KEY;process.env.KAKAO_REST_KEY='test-key';t.after(()=>{if(old===undefined)delete process.env.KAKAO_REST_KEY;else process.env.KAKAO_REST_KEY=old;});
+ t.mock.method(globalThis,'fetch',async()=>Response.json({documents:[]}));
+ const response=await course(new Request('http://localhost/api/course',{method:'POST',body:JSON.stringify({places:[getSample('busan').place],origin:'알 수 없는 출발지',departureTime:'09:00',dayCount:1})}));
+ const result=await response.json();assert.equal(response.status,422);assert.match(result.error,/출발지/);assert.equal(result.isDemo,undefined);
 });

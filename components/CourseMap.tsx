@@ -55,7 +55,7 @@ function DomesticCourseMap({ course }: { course: Course }) {
   return <div className="map-shell">
     <div ref={mapRef} className={`live-map ${loaded?'visible':''}`} aria-label="카카오맵 여행 동선" />
     {!loaded && <div className="map-preview"><span className="map-water"/><span className="map-road road-one"/><span className="map-road road-two"/><svg viewBox="0 0 400 215" aria-hidden="true"><polyline points={points} fill="none" stroke="#34766c" strokeWidth="3" strokeDasharray="6 5"/>{course.stops.map((_,i)=><g key={i}><circle cx={50+i*48} cy={i%2?130:75} r="15" fill={i===0?'#d9794e':'#28695f'}/><text x={50+i*48} y={(i%2?130:75)+5} textAnchor="middle" fill="white" fontSize="12" fontWeight="bold">{i+1}</text></g>)}</svg><span className="map-label">{course.place.region} · {course.place.name}</span></div>}
-    <p className="map-caption">{loaded ? (course.route?.length ? '자동차 동선 · 조회 실패 구간은 직선 추정, 상세는 타임라인 참조' : '장소 간 직선 동선 · 실제 길찾기 경로와 달라요') : failed ? '지도를 불러오지 못해 동선 미리보기를 표시했어요.' : key ? '지도를 불러오는 중…' : '동선 미리보기 · 실제 지도와 위치 비율이 달라요'}</p>
+    <p className="map-caption">{loaded ? (course.route?.length ? '이동 동선 · 구간별 이동수단과 조회 근거는 타임라인에서 확인하세요' : '장소 간 직선 동선 · 실제 길찾기 경로와 달라요') : failed ? '지도를 불러오지 못해 동선 미리보기를 표시했어요.' : key ? '지도를 불러오는 중…' : '동선 미리보기 · 실제 지도와 위치 비율이 달라요'}</p>
   </div>;
 }
 

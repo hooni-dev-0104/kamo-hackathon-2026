@@ -10,7 +10,7 @@ function fixture(): Course {
     stops: Array.from({ length: 4 }, (_, index) => ({
       time: `${10 + index}:00`, type: 'sight', name: `장소 ${index}`, address: '서울',
       lat: 37.5 + index * 0.01, lng: 127, description: '방문',
-      transport_duration_minutes: 40, transport_to_next: '지하철 예상 40분',
+      transport_mode: '택시', transport_duration_minutes: 40, transport_to_next: '택시 AI 예상 40분',
     })),
   };
 }
@@ -33,19 +33,18 @@ test('API evidence records rounded minutes and road meters separately from sched
   assert.equal(evidence.duration_minutes, 6);
   assert.equal(evidence.distance_meters, 1250);
   assert.ok(Number.isFinite(Date.parse(evidence.checked_at)));
-  assert.equal(result.stops[0].transport_duration_minutes, 40);
+  assert.equal(result.stops[0].transport_duration_minutes, 6);
   assert.equal(result.stops.at(-1)?.transport_evidence, undefined);
   CourseSchema.parse(result);
 });
 
-test('failed route evidence explicitly records straight-line estimate, never API provenance', async t => {
+test('failed car routes retain AI timing and expose unavailable status without fabricated evidence', async t => {
   key(t);
   t.mock.method(globalThis, 'fetch', async () => new Response('', { status: 503 }));
   const result = await enrichDirections(fixture());
   for (const stop of result.stops.slice(0, -1)) {
-    assert.equal(stop.transport_evidence?.source, 'straight_line');
-    assert.ok(stop.transport_evidence!.distance_meters > 0);
-    assert.equal(stop.transport_evidence?.duration_minutes, 3);
+    assert.equal(stop.transport_evidence, undefined);
+    assert.equal(stop.transport_route_status, 'unavailable');
     assert.equal(stop.transport_duration_minutes, 40);
   }
   CourseSchema.parse(result);

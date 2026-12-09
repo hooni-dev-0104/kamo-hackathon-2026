@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getSample } from '@/lib/samples';
 import { generateJSON } from '@/lib/llm';
 import { getTripScope } from '@/lib/place-scope';
-import { collectDomesticPlaces } from '@/lib/kakao';
+import { collectDomesticPlaces, OriginResolutionError } from '@/lib/kakao';
 import { enrichDirections } from '@/lib/directions';
 import { CourseInputSchema, CourseInputTooLargeError, CourseGenerationSchema, coursePrompt, fitCourseToTravelTimes, readCourseBody, validateCourse, type CourseInput } from '@/lib/course';
 
@@ -24,9 +24,9 @@ export async function POST(request: Request) {
   const sampleRegion = scope === 'international' ? 'world' : input.places[0].region;
   try {
     if (new URL(request.url).searchParams.get('demo') === '1') return NextResponse.json({ course: getSample(sampleRegion), isDemo: true, message: '미리 준비한 샘플 코스예요. 선택한 여행지·기간에 맞춘 결과가 아니에요.' });
-    const domestic = scope === 'domestic' ? await collectDomesticPlaces(input.places, signal) : undefined;
+    const domestic = scope === 'domestic' ? await collectDomesticPlaces(input.places, signal, input.origin) : undefined;
     const generationInput = domestic ? { ...input, places: domestic.places } : input;
-    const context = { planningSource: domestic ? 'kakao' as const : 'llm' as const, candidates: domestic?.candidates };
+    const context = { planningSource: domestic ? 'kakao' as const : 'llm' as const, candidates: domestic?.candidates, origin: domestic?.origin, allowSouvenirs: domestic?.allowSouvenirs };
     const generated = await generateJSON({
       prompt: coursePrompt(generationInput, context), schema: CourseGenerationSchema, signal,
       validate: result => { validateCourse(result, generationInput, context); return result; },
@@ -34,7 +34,8 @@ export async function POST(request: Request) {
     const planned = validateCourse(generated, generationInput, context);
     const course = fitCourseToTravelTimes(domestic ? await enrichDirections(planned, signal) : planned);
     return NextResponse.json({ course }, { headers: { 'Cache-Control': 'no-store' } });
-  } catch {
+  } catch (error) {
+    if (error instanceof OriginResolutionError) return NextResponse.json({ error: error.message }, { status: 422 });
     return NextResponse.json({ course: getSample(sampleRegion), isDemo: true, message: '선택한 모든 여행지와 기간에 맞는 일정을 완성하지 못했어요. 준비된 샘플이며 요청한 장소·기간의 실제 생성 결과가 아니에요.' }, { headers: { 'Cache-Control': 'no-store' } });
   }
 }

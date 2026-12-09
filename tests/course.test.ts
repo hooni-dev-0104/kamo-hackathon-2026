@@ -183,16 +183,18 @@ test('domestic POIs require actual Kakao candidates and inherit authoritative co
  const plan=generated(1);
  const candidates=plan.stops.slice(1).map((stop,index)=>({id:`id${index}`,name:stop.name,address:`검색 주소${index}`,lat:35+index/100,lng:129,type:'sight' as const,category:'명소',distance:100}));
  for(let index=1;index<plan.stops.length;index++)plan.stops[index].candidate_id=candidates[index-1].id;
+ plan.origin_departure=true;plan.stops.unshift({...plan.stops[0],type:'transport',source_place_index:undefined,name:'출발',time:'07:00'});
+ const origin={name:'카카오 AI 캠퍼스',address:'경기 용인시',lat:37.351789,lng:127.071753};
  const domesticInput={...input,places:[paris],dayCount:1};
- const result=validateCourse(plan,domesticInput,{planningSource:'kakao',candidates});
- assert.deepEqual(result.stops[1].place_reference,{provider:'kakao_local',id:'id0',category:'명소'});
+ const result=validateCourse(plan,domesticInput,{planningSource:'kakao',candidates,origin});
+ assert.deepEqual(result.stops[2].place_reference,{provider:'kakao_local',id:'id0',category:'명소'});
  assert.equal(result.stops[0].place_reference,undefined);
- assert.equal(result.stops[1].address,'검색 주소0');assert.equal(result.stops[1].lat,35);
- assert.match(result.stops[1].description,/카카오 검색/);assert.equal(result.planning_source,'kakao');
- const invented=structuredClone(plan);invented.stops[1].name='검색에 없는 식당';
- assert.throws(()=>validateCourse(invented,domesticInput,{planningSource:'kakao',candidates}),/검색 후보/);
- const wrongId=structuredClone(plan);wrongId.stops[1].candidate_id='missing';
- assert.throws(()=>validateCourse(wrongId,domesticInput,{planningSource:'kakao',candidates}),/검색 후보/);
+ assert.equal(result.stops[2].address,'검색 주소0');assert.equal(result.stops[2].lat,35);
+ assert.match(result.stops[2].description,/카카오 검색/);assert.equal(result.planning_source,'kakao');
+ const invented=structuredClone(plan);invented.stops[2].name='검색에 없는 식당';
+ assert.throws(()=>validateCourse(invented,domesticInput,{planningSource:'kakao',candidates,origin}),/검색 후보/);
+ const wrongId=structuredClone(plan);wrongId.stops[2].candidate_id='missing';
+ assert.throws(()=>validateCourse(wrongId,domesticInput,{planningSource:'kakao',candidates,origin}),/검색 후보/);
 });
 
 test('actual driving delays shift following visits, extend days and reject overflow beyond fourteen days',()=>{
@@ -224,4 +226,24 @@ test('multi-day activity count remains capped at seven per day and missing days 
  const plan=generated();
  plan.stops=Array.from({length:8},(_,index)=>({...plan.stops[1],day:1,time:`${10+index}:00`,...(index===0?{name:paris.name,source_place_index:0}:{})})).concat(plan.stops.slice(3));
  assert.throws(()=>validateCourse(plan,input),/1~7/);
+});
+
+test('domestic first departure uses resolved origin and defers bad AI timing until actual route lookup',()=>{
+ const plan=generated(1);plan.origin_departure=true;plan.stops[0]={...plan.stops[0],type:'transport',name:'부산으로 잘못 추정한 출발지',source_place_index:undefined,lat:35.1,lng:129.1,time:'07:00',transport_mode:'택시',transport_duration_minutes:1440};
+ plan.stops[1]={...plan.stops[1],name:paris.name,source_place_index:0};
+ plan.stops.slice(2).forEach(stop=>{stop.type='transport';});
+ const origin={name:'카카오 AI 캠퍼스',address:'경기 용인시 수지구 호수로96번길7',lat:37.35178948947869,lng:127.07175288086619};
+ const result=validateCourse(plan,{...input,places:[paris],dayCount:1,pace:'balanced'},{planningSource:'kakao',origin});
+ assert.equal(result.stops[0].lat,origin.lat);assert.equal(result.stops[0].lng,origin.lng);assert.equal(result.stops[0].address,origin.address);
+ assert.equal(result.stops[0].name,'카카오 AI 캠퍼스 출발');assert.match(result.stops[0].description,/확인한 출발지/);
+ assert.equal(result.stops[1].day,1);assert.equal(result.stops[1].time,'12:00');assert.equal(result.day_count,1);
+ assert.equal(result.stops[0].transport_mode,'택시');assert.doesNotMatch(result.transport_overview,/첫 구간 약 0분/);
+ assert.throws(()=>validateCourse({...plan,origin_departure:false},{...input,places:[paris],dayCount:1},{planningSource:'kakao',origin}),/출발지/);
+ assert.throws(()=>validateCourse(plan,{...input,places:[paris],dayCount:1},{planningSource:'kakao'}),/출발지/);
+});
+
+test('verified non-attraction domestic visits reject souvenir suggestions',()=>{
+ const plan=generated(1);plan.origin_departure=true;plan.stops[0].type='transport';delete plan.stops[0].source_place_index;plan.stops[2].type='souvenir';
+ const origin={name:'사무실',address:'대한민국 서울',lat:37.5,lng:127};
+ assert.throws(()=>validateCourse(plan,{...input,places:[paris],dayCount:1},{planningSource:'kakao',origin,allowSouvenirs:false}),/기념품/);
 });
