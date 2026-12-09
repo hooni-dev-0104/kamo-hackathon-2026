@@ -1,3 +1,10 @@
+export class ApiResponseError extends Error {
+  constructor(public readonly status: number, message: string, public readonly code?: string) {
+    super(message);
+    this.name = 'ApiResponseError';
+  }
+}
+
 /** Read only successful JSON API data; platform/proxy HTML must never reach JSON.parse. */
 export async function readApiResponse(response: Response, action = '요청'): Promise<unknown> {
   const contentType = response.headers.get('content-type') ?? '';
@@ -11,14 +18,15 @@ export async function readApiResponse(response: Response, action = '요청'): Pr
     if (response.status >= 500) return '서버에서 요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.';
     return '서버가 올바른 데이터를 반환하지 않았습니다. 새로고침 후 다시 시도해 주세요.';
   };
-  if (!jsonContent) throw new Error(`${action}: ${statusMessage()}`);
+  if (!jsonContent) throw new ApiResponseError(response.status, `${action}: ${statusMessage()}`);
   let data: unknown;
   try { data = await response.json(); }
-  catch { throw new Error(`${action}: ${statusMessage()}`); }
+  catch { throw new ApiResponseError(response.status, `${action}: ${statusMessage()}`); }
   if (!response.ok) {
     const error = data && typeof data === 'object' && 'error' in data ? (data as { error: unknown }).error : undefined;
     const message = typeof error === 'string' && error.trim() && !/<(?:!doctype|html|script|body)\b/i.test(error) ? error.slice(0, 500) : statusMessage();
-    throw new Error(`${action}: ${message}`);
+    const code = data && typeof data === 'object' && 'code' in data && typeof data.code === 'string' && /^[a-z0-9_]{1,80}$/.test(data.code) ? data.code : undefined;
+    throw new ApiResponseError(response.status, `${action}: ${message}`, code);
   }
   return data;
 }

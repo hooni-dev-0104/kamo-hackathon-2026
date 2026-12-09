@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readApiResponse } from '../lib/api-response';
+import { ApiResponseError, readApiResponse } from '../lib/api-response';
 
 test('HTML platform errors never expose a raw JSON parsing error or markup', async () => {
  for (const status of [200, 404, 413, 429, 502, 504]) {
@@ -15,4 +15,8 @@ test('JSON API errors preserve actionable validation messages and success data r
  await assert.rejects(readApiResponse(Response.json({error:'출발지를 확인해 주세요.'},{status:422}),'일정 생성'),/출발지를 확인/);
  assert.deepEqual(await readApiResponse(Response.json({ok:true})),{ok:true});
  assert.deepEqual(await readApiResponse(new Response('{"ok":true}',{headers:{'content-type':'application/vnd.api+json; charset=utf-8'}})),{ok:true});
+});
+
+test('structured generation error code survives parsing for actionable UI recovery', async()=>{
+ await assert.rejects(readApiResponse(Response.json({error:'여행일수를 늘려 주세요.',code:'priority_unreachable'},{status:422}),'일정 생성'),error=>error instanceof ApiResponseError&&error.status===422&&error.code==='priority_unreachable'&&error.message.includes('여행일수'));
 });
