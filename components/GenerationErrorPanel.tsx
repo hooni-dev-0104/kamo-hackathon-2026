@@ -17,7 +17,7 @@ export function GenerationErrorPanel({ error, onChangeDays, onChangePriority, on
     <h3 id={titleId}>{priorityUnreachable ? '선택한 기간에 1순위 장소를 방문하기 어려워요' : waypointUnreachable ? '선택한 기간에 필수 경유지를 방문하기 어려워요' : '일정을 만들지 못했어요'}</h3>
     {priorityUnreachable && <p><strong>1순위 · {error.firstPlaceName}</strong><br/>현재 출발 정보와 기간으로는 이 장소의 이동·방문 시간을 확보하지 못했습니다.</p>}
     <p>{error.message}</p>
-    <p className="generation-error-preserved">사진과 선택한 장소는 그대로 유지했습니다. 조건을 바꾼 뒤에는 이동·방문 시간을 다시 확인해 주세요.</p>
+    <p className="generation-error-preserved">사진과 선택한 장소는 그대로 유지했습니다. 조건을 바꾼 뒤 ‘일정 만들기’를 다시 눌러 주세요.</p>
     <div className="generation-error-actions">{priorityUnreachable||waypointUnreachable ? <>
       <button type="button" onClick={onChangeDays}>여행일수 변경</button>
       {priorityUnreachable&&onChangePriority&&<button type="button" onClick={onChangePriority}>우선순위 변경</button>}

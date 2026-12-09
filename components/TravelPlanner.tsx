@@ -24,7 +24,7 @@ import { WaypointInput } from './WaypointInput';
 import { CourseReplanner } from './CourseReplanner';
 import { waypointValidationMessage } from '@/lib/waypoint-input';
 
-type TravelPhoto = { id: string; file: File; preview: string; candidates: PlaceGuess[]; selected: PlaceGuess | null; confirmed: boolean; gps?: {latitude:number;longitude:number}; error?: string };
+type TravelPhoto = { id: string; file: File; preview: string; candidates: PlaceGuess[]; selected: PlaceGuess | null; gps?: {latitude:number;longitude:number}; error?: string };
 function requestErrorMessage(error:unknown,fallback:string) {
   if(error instanceof Error&&(error.name==='TimeoutError'||error.name==='AbortError'))return '요청 시간이 초과되었습니다. 잠시 후 다시 시도해 주세요.';
   if(error instanceof TypeError)return '서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.';
@@ -50,6 +50,8 @@ export function TravelPlanner({ initialDemo = false, initialRegion = 'jeju', ini
   const [busy,setBusy] = useState<'analyze'|'preflight'|'course'|null>(null);
   const [preflight,setPreflight] = useState<{signature:string;assessment:PreflightResponse}|null>(null);
   const preflightRequest = useRef(0);
+  const activeGeneration = useRef<AbortController|null>(null);
+  const preflightResultRef = useRef<HTMLDivElement>(null);
   const [generationError,setGenerationError] = useState<GenerationError|null>(null);
   const [saving,setSaving] = useState(false);
   const [replannerBusy,setReplannerBusy] = useState(false);
@@ -64,14 +66,14 @@ export function TravelPlanner({ initialDemo = false, initialRegion = 'jeju', ini
   const tripScope=getTripScope([...allSelectedPlaces,...waypoints]);
   const waypointError=waypointValidationMessage(waypoints,allSelectedPlaces);
   const {places:selectedPlaces,indices:photoPlaceIndices}=mapPhotoPlaces(photos.map(photo=>photo.selected));
-  const readyToCreate = readyToUpload && !waypointError && photos.length>0 && photos.every(photo=>photo.selected&&photo.confirmed) && (tripScope==='domestic'||tripScope==='international');
-  const inputSignature=JSON.stringify({origin,departureTime,dayCount,durationMode,pace,waypoints,places:selectedPlaces,indices:photoPlaceIndices,photos:photos.map(photo=>({id:photo.id,confirmed:photo.confirmed}))});
+  const readyToCreate = readyToUpload && !waypointError && photos.length>0 && photos.every(photo=>photo.selected) && (tripScope==='domestic'||tripScope==='international');
+  const inputSignature=JSON.stringify({origin,departureTime,dayCount,durationMode,pace,waypoints,places:selectedPlaces,indices:photoPlaceIndices,photos:photos.map(photo=>photo.id)});
   const currentPreflight=readyToCreate&&preflight?.signature===inputSignature?preflight.assessment:null;
-  const preflightAllowsGeneration=currentPreflight?.status==='ready'||currentPreflight?.status==='unsupported';
-  useEffect(()=>{const urls=previewUrls.current;return()=>{for(const url of urls)URL.revokeObjectURL(url);urls.clear();};},[]);
+  useEffect(()=>{const urls=previewUrls.current;const requests=preflightRequest;const generation=activeGeneration;return()=>{requests.current++;generation.current?.abort();for(const url of urls)URL.revokeObjectURL(url);urls.clear();};},[]);
+  useEffect(()=>{if(!busy&&currentPreflight&&!['ready','unsupported'].includes(currentPreflight.status)){preflightResultRef.current?.focus({preventScroll:true});preflightResultRef.current?.scrollIntoView({behavior:'smooth',block:'start'});}},[busy,currentPreflight]);
 
   function invalidatePreflight() {
-    preflightRequest.current++;setPreflight(null);setGenerationError(null);setBusy(current=>current==='preflight'?null:current);
+    preflightRequest.current++;activeGeneration.current?.abort();activeGeneration.current=null;setPreflight(null);setGenerationError(null);setBusy(current=>current==='preflight'||current==='course'?null:current);
   }
   function showDemo(region:string) {
     setGenerationError(null);setCourse(getSample(region));setResultPhotos({files:[],indices:[]});setSelectedRegion(region);setIsDemo(true);setMessage('');
@@ -97,7 +99,7 @@ export function TravelPlanner({ initialDemo = false, initialRegion = 'jeju', ini
   }
   function selectPlace(id:string,place:PlaceGuess) {
     invalidatePreflight();
-    setPhotos(current=>current.map(photo=>photo.id===id?{...photo,selected:place,confirmed:false,error:undefined}:photo));
+    setPhotos(current=>current.map(photo=>photo.id===id?{...photo,selected:place,error:undefined}:photo));
   }
   async function analyzePhoto(id:string,file:File,gps?:{latitude:number;longitude:number}) {
     try {
@@ -110,7 +112,7 @@ export function TravelPlanner({ initialDemo = false, initialRegion = 'jeju', ini
       if(result.isDemo)throw new Error('사진의 장소를 확인하지 못했습니다. 장소를 직접 입력해 주세요.');
       const candidates=[...result.candidates].sort((a,b)=>b.confidence-a.confidence);
       const selected=candidates[0].confidence>=.7?candidates[0]:null;
-      setPhotos(current=>current.map(photo=>photo.id===id?{...photo,candidates,selected,confirmed:false,error:undefined}:photo));
+      setPhotos(current=>current.map(photo=>photo.id===id?{...photo,candidates,selected,error:undefined}:photo));
     } catch(error) {
       setPhotos(current=>current.map(photo=>photo.id===id?{...photo,error:requestErrorMessage(error,'사진 분석 연결에 실패했습니다. 장소를 직접 입력해 주세요.')}:photo));
     }
@@ -118,7 +120,7 @@ export function TravelPlanner({ initialDemo = false, initialRegion = 'jeju', ini
   async function retryPhoto(photo:TravelPhoto) {
     if(busy||saving||replannerBusy)return;
     invalidatePreflight();setBusy('analyze');setProgress({current:1,total:1});
-    setPhotos(current=>current.map(item=>item.id===photo.id?{...item,selected:null,confirmed:false,error:undefined}:item));
+    setPhotos(current=>current.map(item=>item.id===photo.id?{...item,selected:null,error:undefined}:item));
     try {await analyzePhoto(photo.id,photo.file,photo.gps);}finally{setBusy(null);}
   }
   async function addPhotos(files:File[]) {
@@ -133,7 +135,7 @@ export function TravelPlanner({ initialDemo = false, initialRegion = 'jeju', ini
       try {
         const prepared=await prepareImage(files[index]);
         const preview=URL.createObjectURL(prepared.file);previewUrls.current.add(preview);
-        setPhotos(current=>[...current,{id,file:prepared.file,preview,candidates:[],selected:null,confirmed:false,gps:prepared.gps}]);
+        setPhotos(current=>[...current,{id,file:prepared.file,preview,candidates:[],selected:null,gps:prepared.gps}]);
         await analyzePhoto(id,prepared.file,prepared.gps);
       } catch(error) {setMessage(`${files[index].name}: ${error instanceof Error?error.message:'사진을 읽지 못했습니다.'}`);}
     }
@@ -146,53 +148,53 @@ export function TravelPlanner({ initialDemo = false, initialRegion = 'jeju', ini
     catch(error){setMessage(requestErrorMessage(error,'저장에 실패했습니다. 다시 시도해 주세요.'));}
     finally{setSaving(false);}
   }
-  async function checkTrip() {
-    if(busy||saving||replannerBusy)return;
-    if(!readyToCreate){setMessage('출발 정보를 입력하고 모든 사진의 장소를 확인해 주세요.');return;}
-    const requestId=++preflightRequest.current;
-    const signature=inputSignature;
-    setPreflight(null);setGenerationError(null);setBusy('preflight');setMessage('');
-    try {
-      const response=await fetch('/api/preflight',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({places:selectedPlaces,waypoints,origin:origin.trim(),departureTime,dayCount,durationMode,pace,photo_place_indices:photoPlaceIndices}),signal:AbortSignal.timeout(60000)});
-      const parsed=PreflightResponseSchema.safeParse(await readApiResponse(response,'이동·방문 시간 확인'));
-      if(!parsed.success)throw new Error('이동·방문 시간 확인 결과를 읽지 못했습니다. 다시 확인해 주세요.');
-      const assessment=parsed.data;
-      if((assessment.waypoints??[]).length!==waypoints.length||(assessment.waypoints??[]).some((item,index)=>item.index!==index)||(assessment.status==='ready'&&(assessment.waypoints??[]).some(item=>item.status!=='verified'||!item.resolved))||assessment.places.length!==selectedPlaces.length||assessment.places.some((item,index)=>item.index!==index)||(assessment.status==='ready'&&assessment.places.some(item=>item.status!=='verified'||!item.resolved)))throw new Error('장소 확인 결과가 일치하지 않습니다. 다시 확인해 주세요.');
-      if(requestId===preflightRequest.current)setPreflight({signature,assessment});
-    } catch(error) {
-      if(requestId===preflightRequest.current)setMessage(`${requestErrorMessage(error,'이동·방문 시간 조회에 실패했습니다.')} 입력은 유지됩니다. 다시 확인해 주세요.`);
-    } finally {if(requestId===preflightRequest.current)setBusy(null);}
+  async function checkTrip(signal:AbortSignal):Promise<PreflightResponse> {
+    const response=await fetch('/api/preflight',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({places:selectedPlaces,waypoints,origin:origin.trim(),departureTime,dayCount,durationMode,pace,photo_place_indices:photoPlaceIndices}),signal});
+    const parsed=PreflightResponseSchema.safeParse(await readApiResponse(response,'이동·방문 시간 확인'));
+    if(!parsed.success)throw new Error('이동·방문 시간 확인 결과를 읽지 못했습니다. 다시 시도해 주세요.');
+    const assessment=parsed.data;
+    if((assessment.waypoints??[]).length!==waypoints.length||(assessment.waypoints??[]).some((item,index)=>item.index!==index)||(assessment.status==='ready'&&(assessment.waypoints??[]).some(item=>item.status!=='verified'||!item.resolved))||assessment.places.length!==selectedPlaces.length||assessment.places.some((item,index)=>item.index!==index)||(assessment.status==='ready'&&assessment.places.some(item=>item.status!=='verified'||!item.resolved)))throw new Error('선택한 장소와 조회 결과가 일치하지 않습니다. 다시 시도해 주세요.');
+    return assessment;
   }
   function choosePreflightPlace(index:number,place:PlaceGuess) {
     const matchingPhotos=photos.filter((_,photoIndex)=>photoPlaceIndices[photoIndex]===index);
     matchingPhotos.forEach(photo=>selectPlace(photo.id,place));
-    setMessage('장소를 수정했습니다. 해당 사진의 장소를 다시 확인한 뒤 이동·방문 시간을 재조회해 주세요.');
+    setMessage('장소를 선택했습니다. ‘일정 만들기’를 누르면 선택한 장소로 계속합니다.');
     if(matchingPhotos[0])document.getElementById(`photo-${matchingPhotos[0].id}`)?.scrollIntoView({behavior:'smooth',block:'start'});
   }
   async function makeCourse() {
-    if(busy||saving||replannerBusy)return;
-    if(!readyToCreate||!preflightAllowsGeneration||!currentPreflight){setMessage('현재 조건으로 이동·방문 시간을 먼저 확인해 주세요.');return;}
-    const resolvedPlaces=currentPreflight.status==='ready'?currentPreflight.places.map(item=>item.resolved!):selectedPlaces;
-    setGenerationError(null);
-    setBusy('course');setMessage('');
+    if(busy||saving||replannerBusy||activeGeneration.current)return;
+    if(!readyToCreate){setMessage('출발 정보를 입력하고 사진별 장소를 선택해 주세요.');return;}
+    const requestId=++preflightRequest.current;
+    const controller=new AbortController();activeGeneration.current=controller;
+    const signature=inputSignature;
+    const firstPlaceName=selectedPlaces[0]?.name??'선택한 장소';
+    setPreflight(null);setGenerationError(null);setBusy('preflight');setMessage('');
     try {
+      const assessment=await checkTrip(AbortSignal.any([controller.signal,AbortSignal.timeout(60000)]));
+      if(requestId!==preflightRequest.current||controller.signal.aborted)return;
+      setPreflight({signature,assessment});
+      if(!['ready','unsupported'].includes(assessment.status))return;
+      setBusy('course');
+      const resolvedPlaces=assessment.status==='ready'?assessment.places.map(item=>item.resolved!):selectedPlaces;
       const {places,indices}=mapResolvedPhotoPlaces(resolvedPlaces,photoPlaceIndices);
-      const canonicalWaypoints=currentPreflight.status==='ready'?(currentPreflight.waypoints??[]).map(item=>item.resolved!):waypoints;
+      const canonicalWaypoints=assessment.status==='ready'?(assessment.waypoints??[]).map(item=>item.resolved!):waypoints;
       const waypointIssue=waypointValidationMessage(canonicalWaypoints,places);
       if(waypointIssue)throw new Error(waypointIssue);
       const snapshot={files:photos.map(photo=>photo.file),indices};
-      const response=await fetch('/api/course',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({places,waypoints:canonicalWaypoints,origin:origin.trim(),departureTime,dayCount,durationMode,pace,photo_place_indices:snapshot.indices}),signal:AbortSignal.timeout(60000)});
+      const response=await fetch('/api/course',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({places,waypoints:canonicalWaypoints,origin:origin.trim(),departureTime,dayCount,durationMode,pace,photo_place_indices:snapshot.indices}),signal:AbortSignal.any([controller.signal,AbortSignal.timeout(60000)])});
       const parsed=CourseResponseSchema.safeParse(await readApiResponse(response,'일정 생성'));
       if(!parsed.success)throw new Error('생성된 일정 정보를 읽지 못했습니다. 다시 시도해 주세요.');
+      if(requestId!==preflightRequest.current||controller.signal.aborted)return;
       const data=parsed.data;
       if(course&&!isDemo&&data.isDemo)throw new Error('실제 재생성 결과를 받지 못했습니다.');
-      const nextCourse=data.course;
-      setCourse(nextCourse);setResultPhotos(data.isDemo?{files:[],indices:[]}:snapshot);setIsDemo(Boolean(data.isDemo));setMessage(data.message||'');
+      setCourse(data.course);setResultPhotos(data.isDemo?{files:[],indices:[]}:snapshot);setIsDemo(Boolean(data.isDemo));setMessage(data.message||'');
       setTimeout(()=>resultRef.current?.scrollIntoView({behavior:'smooth',block:'start'}),80);
     } catch(error) {
-      setGenerationError({message:`${requestErrorMessage(error,'일정 생성 연결에 실패했습니다.')}${course?' 기존 일정과 사진 연결은 변경하지 않았습니다.':''}`,code:error instanceof ApiResponseError?error.code:undefined,firstPlaceName:resolvedPlaces[0]?.name??'선택한 장소'});
+      if(requestId===preflightRequest.current&&!controller.signal.aborted)setGenerationError({message:`${requestErrorMessage(error,'일정 생성 연결에 실패했습니다.')}${course?' 기존 일정과 사진 연결은 변경하지 않았습니다.':''}`,code:error instanceof ApiResponseError?error.code:undefined,firstPlaceName});
+    } finally {
+      if(requestId===preflightRequest.current){activeGeneration.current=null;setBusy(null);}
     }
-    finally{setBusy(null);}
   }
   function changeGenerationDays() {
     const select=document.getElementById('trip-days');
@@ -205,7 +207,7 @@ export function TravelPlanner({ initialDemo = false, initialRegion = 'jeju', ini
   }
   function extendGenerationDuration() {
     invalidatePreflight();setDurationMode('extend');
-    setMessage('모두 방문하도록 기간을 늘리는 모드로 변경했습니다. 이동·방문 시간을 다시 확인해 주세요.');
+    setMessage('모두 방문하도록 기간을 늘리는 모드로 변경했습니다. ‘일정 만들기’를 눌러 주세요.');
     const trigger=document.getElementById('trip-preflight-trigger');
     trigger?.focus({preventScroll:true});trigger?.scrollIntoView({behavior:'smooth',block:'center'});
   }
@@ -223,17 +225,17 @@ export function TravelPlanner({ initialDemo = false, initialRegion = 'jeju', ini
     <WaypointInput waypoints={waypoints} photoPlaces={selectedPlaces} disabled={working} defaultScope={getTripScope(allSelectedPlaces)==='international'?'international':'domestic'} onChange={next=>{invalidatePreflight();setWaypoints(next);}}/>
     {message&&<p className="notice" role="status">{message}</p>}
     {working&&<section className="loading-card" role="status" aria-live="polite"><span className="loading-spinner"/><div><h3>{loadingText}</h3><p>{busy==='analyze'?'사진별 장소를 순서대로 확인합니다.':'선택한 장소와 이동·방문 시간을 반영하고 있습니다.'}</p></div></section>}
-    {photos.length>0&&<section className="photo-selection" aria-label="사진별 방문 장소"><div className="section-title-row"><div><span className="section-index">02 — 방문 장소 확인</span><h2>방문 우선순위와 장소 확인</h2></div><span className="sample-disclaimer">{photos.filter(photo=>photo.confirmed).length}/{photos.length}장 확인 완료</span></div><p className="photo-selection-note">위에 있는 사진일수록 먼저 방문하고 싶은 장소입니다. ↑ ↓ 버튼으로 우선순위를 바꿀 수 있어요.</p><div className="photo-list">{photos.map((photo,index)=><article className="photo-place-card" id={`photo-${photo.id}`} tabIndex={-1} key={photo.id}>
+    {photos.length>0&&<section className="photo-selection" aria-label="사진별 방문 장소"><div className="section-title-row"><div><span className="section-index">02 — 방문 장소</span><h2>방문 우선순위와 장소</h2></div><span className="sample-disclaimer">{photos.filter(photo=>photo.selected).length}/{photos.length}장 장소 선택됨</span></div><p className="photo-selection-note">위에 있는 사진일수록 먼저 방문하고 싶은 장소입니다. ↑ ↓ 버튼으로 우선순위를 바꿀 수 있어요.</p><div className="photo-list">{photos.map((photo,index)=><article className="photo-place-card" id={`photo-${photo.id}`} tabIndex={-1} key={photo.id}>
       <div className="photo-place-header"><Image src={photo.preview} alt={`여행 사진 ${index+1}`} width={80} height={80} unoptimized/><div><span>{index+1}순위 · 사진 {index+1}</span><h3>{photo.selected?.name??'장소 선택 필요'}</h3><p>{photo.selected?.region??'사진의 장소를 선택하거나 직접 입력하세요.'}{photo.selected&&photo.selected.region!=='해외'&&` · ${classifyPlace(photo.selected)==='domestic'?'국내':classifyPlace(photo.selected)==='international'?'해외':'국가 확인 필요'}`}</p></div><button type="button" className="remove-photo" disabled={working} onClick={()=>removePhoto(photo.id)} aria-label={`사진 ${index+1} 제거`}>제거</button></div>
       <div className="photo-priority-controls" aria-label={`사진 ${index+1} 방문 우선순위 조정`}><button type="button" disabled={working||index===0} onClick={()=>movePhoto(photo.id,-1)} aria-label={`${index+1}순위 사진 우선순위 올리기`}>↑ 우선순위 올리기</button><button type="button" disabled={working||index===photos.length-1} onClick={()=>movePhoto(photo.id,1)} aria-label={`${index+1}순위 사진 우선순위 내리기`}>↓ 우선순위 내리기</button></div>
       {photo.error&&<div className="photo-analysis-error"><p className="photo-place-error">{photo.error}</p><button type="button" disabled={working} onClick={()=>void retryPhoto(photo)} aria-label={`사진 ${index+1} 다시 분석`}>사진 다시 분석</button><span>또는 아래에서 장소를 직접 입력해 주세요.</span></div>}
       {photo.candidates.length>0&&<div className="photo-candidates">{photo.candidates.map((place,i)=><button key={i} type="button" disabled={working||place.confidence===0} aria-pressed={photo.selected===place} onClick={()=>selectPlace(photo.id,place)}><strong>{place.name}</strong><span>{place.region} · 확신도 {Math.round(place.confidence*100)}%</span></button>)}</div>}
-      {photo.selected&&<PhotoPlaceConfirmation place={photo.selected} photoNumber={index+1} confirmed={photo.confirmed} disabled={working} onConfirm={()=>{invalidatePreflight();setPhotos(current=>current.map(item=>item.id===photo.id?{...item,confirmed:true}:item));}} onEdit={()=>{invalidatePreflight();setPhotos(current=>current.map(item=>item.id===photo.id?{...item,confirmed:false}:item));const details=document.getElementById(`manual-${photo.id}`) as HTMLDetailsElement|null;if(details)details.open=true;document.getElementById(`place-${photo.id}`)?.focus();}}/>}
-      <details id={`manual-${photo.id}`} className="manual-place"><summary>장소 직접 입력</summary><div><label htmlFor={`place-${photo.id}`} className="visually-hidden">사진 {index+1}의 장소</label><select aria-label={`사진 ${index+1} 장소 범위`} disabled={working} value={manualScopes[photo.id]??''} onChange={event=>{invalidatePreflight();setManualScopes(current=>({...current,[photo.id]:event.target.value}));setPhotos(current=>current.map(item=>item.id===photo.id?{...item,selected:null,confirmed:false}:item));}}><option value="">국내 / 해외 선택</option><option value="domestic">국내</option><option value="international">해외</option></select><input id={`place-${photo.id}`} value={manualNames[photo.id]??''} maxLength={200} placeholder="예: 프랑스 파리 에펠탑" disabled={working} onChange={event=>{invalidatePreflight();setManualNames(current=>({...current,[photo.id]:event.target.value}));setPhotos(current=>current.map(item=>item.id===photo.id?{...item,selected:null,confirmed:false}:item));}}/><button type="button" disabled={working||!manualNames[photo.id]?.trim()||!manualScopes[photo.id]} onClick={()=>selectPlace(photo.id,{name:manualNames[photo.id].trim(),region:manualScopes[photo.id]==='domestic'?'대한민국':'해외',...(manualScopes[photo.id]==='domestic'?{country_code:'KR'}:{}),confidence:1,reason:'사용자가 직접 입력한 장소입니다. 위치는 일정 생성 시 추정합니다.'})}>적용</button></div></details>
-    </article>)}</div>{tripScope==='mixed'&&<p className="notice" role="alert">사진 장소와 텍스트 경유지의 국내·해외 범위를 맞춰 주세요. 국내와 해외를 함께 넣을 수 없습니다.</p>}{tripScope==='unknown'&&selectedPlaces.length>0&&<p className="notice" role="status">국가를 확인하지 못한 장소가 있습니다. ‘장소 직접 입력’에서 국내 또는 해외를 선택해 주세요.</p>}{photos.every(photo=>photo.selected)&&selectedPlaces.length<photos.length&&<p className="photo-selection-note">같은 장소는 한 번 방문하며, 연결된 사진 번호는 모두 유지합니다.</p>}<p className="photo-selection-note">{durationMode==='fixed'?'입력한 일수 안에서 높은 우선순위부터 반영하며, 시간 부족으로 제외한 장소는 결과에서 알려드립니다.':'모든 장소를 방문할 수 있도록 필요하면 여행일수를 늘립니다.'} 국내는 카카오 장소·자동차 경로를 참고하고, 해외는 AI 추천과 예상 이동시간을 사용합니다. 실제 운행편·영업시간은 방문 전에 확인하세요.</p><button id="trip-preflight-trigger" className="primary-button create-course-button" disabled={working||!readyToCreate} onClick={()=>void checkTrip()}>{currentPreflight?'이동·방문 시간 다시 확인':'일정 생성 전 확인'}</button>{currentPreflight&&<TripPreflight durationMode={durationMode} requestedDays={dayCount} assessment={currentPreflight} disabled={working} onSelectPlace={choosePreflightPlace} onSelectWaypoint={(index,place)=>{invalidatePreflight();setWaypoints(current=>current.map((item,itemIndex)=>itemIndex===index?place:item));}} onRetry={()=>void checkTrip()} onGenerate={()=>void makeCourse()}/>} {generationError&&!working&&<GenerationErrorPanel error={generationError} onChangeDays={changeGenerationDays} onChangePriority={changeGenerationPriority} onExtend={extendGenerationDuration} onRetry={()=>void makeCourse()}/>}</section>}
+      {photo.selected&&<PhotoPlaceConfirmation place={photo.selected} photoNumber={index+1} disabled={working} onEdit={()=>{const details=document.getElementById(`manual-${photo.id}`) as HTMLDetailsElement|null;if(details)details.open=true;document.getElementById(`place-${photo.id}`)?.focus();}}/>}
+      <details id={`manual-${photo.id}`} className="manual-place"><summary>장소 직접 입력</summary><div><label htmlFor={`place-${photo.id}`} className="visually-hidden">사진 {index+1}의 장소</label><select aria-label={`사진 ${index+1} 장소 범위`} disabled={working} value={manualScopes[photo.id]??''} onChange={event=>{invalidatePreflight();setManualScopes(current=>({...current,[photo.id]:event.target.value}));setPhotos(current=>current.map(item=>item.id===photo.id?{...item,selected:null}:item));}}><option value="">국내 / 해외 선택</option><option value="domestic">국내</option><option value="international">해외</option></select><input id={`place-${photo.id}`} value={manualNames[photo.id]??''} maxLength={200} placeholder="예: 프랑스 파리 에펠탑" disabled={working} onChange={event=>{invalidatePreflight();setManualNames(current=>({...current,[photo.id]:event.target.value}));setPhotos(current=>current.map(item=>item.id===photo.id?{...item,selected:null}:item));}}/><button type="button" disabled={working||!manualNames[photo.id]?.trim()||!manualScopes[photo.id]} onClick={()=>selectPlace(photo.id,{name:manualNames[photo.id].trim(),region:manualScopes[photo.id]==='domestic'?'대한민국':'해외',...(manualScopes[photo.id]==='domestic'?{country_code:'KR'}:{}),confidence:1,reason:'사용자가 직접 입력한 장소입니다. 위치는 일정 생성 시 추정합니다.'})}>적용</button></div></details>
+    </article>)}</div>{tripScope==='mixed'&&<p className="notice" role="alert">사진 장소와 텍스트 경유지의 국내·해외 범위를 맞춰 주세요. 국내와 해외를 함께 넣을 수 없습니다.</p>}{tripScope==='unknown'&&selectedPlaces.length>0&&<p className="notice" role="status">국가를 확인하지 못한 장소가 있습니다. ‘장소 직접 입력’에서 국내 또는 해외를 선택해 주세요.</p>}{photos.every(photo=>photo.selected)&&selectedPlaces.length<photos.length&&<p className="photo-selection-note">같은 장소는 한 번 방문하며, 연결된 사진 번호는 모두 유지합니다.</p>}<p className="photo-selection-note">{durationMode==='fixed'?'입력한 일수 안에서 높은 우선순위부터 반영하며, 시간 부족으로 제외한 장소는 결과에서 알려드립니다.':'모든 장소를 방문할 수 있도록 필요하면 여행일수를 늘립니다.'} 국내는 카카오 장소·자동차 경로를 참고하고, 해외는 AI 추천과 예상 이동시간을 사용합니다. 실제 운행편·영업시간은 방문 전에 확인하세요.</p><button id="trip-preflight-trigger" className="primary-button create-course-button" disabled={working||!readyToCreate} onClick={()=>void makeCourse()}>{busy==='preflight'?'장소·이동 확인 중…':busy==='course'?'일정 생성 중…':'일정 만들기'}</button>{currentPreflight&&<div ref={preflightResultRef} tabIndex={-1} className="automatic-preflight-result">{['ready','unsupported'].includes(currentPreflight.status)?<details><summary>장소·이동 조회 내용 보기 (선택)</summary><TripPreflight showActions={false} durationMode={durationMode} requestedDays={dayCount} assessment={currentPreflight} disabled={working} onSelectPlace={choosePreflightPlace} onRetry={()=>void makeCourse()} onGenerate={()=>void makeCourse()}/></details>:<TripPreflight showActions={false} durationMode={durationMode} requestedDays={dayCount} assessment={currentPreflight} disabled={working} onSelectPlace={choosePreflightPlace} onSelectWaypoint={(index,place)=>{invalidatePreflight();setWaypoints(current=>current.map((item,itemIndex)=>itemIndex===index?place:item));}} onRetry={()=>void makeCourse()} onGenerate={()=>void makeCourse()}/>}</div>} {generationError&&!working&&<GenerationErrorPanel error={generationError} onChangeDays={changeGenerationDays} onChangePriority={changeGenerationPriority} onExtend={extendGenerationDuration} onRetry={()=>void makeCourse()}/>}</section>}
     {!working&&<section className="sample-section"><div className="section-title-row"><div><span className="section-index">샘플 미리보기</span><h2>샘플 일정</h2></div><span className="sample-disclaimer">업로드한 사진과 무관한 예시입니다.</span></div><div className="destination-grid" aria-label="샘플 여행지">{destinations.map(destination=><button className={`destination-card ${isDemo&&course&&selectedRegion===destination.id?'selected':''}`} key={destination.id} onClick={()=>showDemo(destination.id)}><div className="destination-art"><Scenery region={destination.id}/><span>{destination.id==='world'?'해외 · 3일':'국내 · 1일'}</span></div><div className="destination-copy"><div><h3>{destination.name}</h3><p>{destination.caption}</p></div><span className="destination-arrow"><Icon name="arrow" size={19}/></span></div></button>)}</div></section>}
     <div ref={resultRef} className="result-anchor">{course&&!isDemo&&<PhotoCourseMapping course={course} files={resultPhotos.files} indices={resultPhotos.indices}/>} {course&&<CourseView course={course} isDemo={isDemo}>{!isDemo&&<div className="share-actions"><button className="primary-button" disabled={working} onClick={()=>void persist(course)}>{saving?'저장 중…':'일정 저장하고 공유하기'}</button><small>공유 페이지에는 사진을 표시하지 않습니다. 로그인한 사용자의 사진만 비공개 저장합니다.</small></div>}<CourseReplanner course={course} disabled={Boolean(busy||saving)} onBusyChange={setReplannerBusy} onReplanned={next=>{setCourse(next);setIsDemo(false);setResultPhotos(current=>({...current,indices:next.photo_place_indices??current.indices}));setTimeout(()=>resultRef.current?.scrollIntoView({behavior:'smooth',block:'start'}),80);}}/></CourseView>}</div>
     <footer className="site-footer"><span className="footer-brand">네컷여행</span></footer>
-    <div className="mobile-upload-dock"><button disabled={working||!readyToUpload||(photos.length>0&&!readyToCreate)} onClick={()=>photos.length?(preflightAllowsGeneration?void makeCourse():void checkTrip()):fileRef.current?.click()}><Icon name="camera" size={20}/>{working?loadingText:photos.length?(preflightAllowsGeneration?(currentPreflight?.status==='unsupported'?'미확인 이동으로 일정 만들기':'이 조건으로 일정 만들기'):'일정 생성 전 확인'):'여행지 사진 선택'}</button></div>
+    <div className="mobile-upload-dock"><button disabled={working||!readyToUpload||(photos.length>0&&!readyToCreate)} onClick={()=>photos.length?void makeCourse():fileRef.current?.click()}><Icon name="camera" size={20}/>{working?loadingText:photos.length?'일정 만들기':'여행지 사진 선택'}</button></div>
   </main>;
 }
