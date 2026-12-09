@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { collectDomesticPlaces, isTouristAttractionCategory, isVerifiedAttraction, searchNearbyPlaces } from '../lib/kakao';
+import { collectDomesticPlaces, PlaceVerificationError, isTouristAttractionCategory, isVerifiedAttraction, searchNearbyPlaces } from '../lib/kakao';
 
 const attraction = { name: '감천문화마을', region: '대한민국 부산', lat: 35.0975, lng: 129.0106, confidence: 0.9, reason: '사진' };
 const office = { ...attraction, name: '일반 사무실', lat: 35.16, lng: 129.06 };
@@ -44,9 +44,7 @@ function nearby(url: URL) {
 test('unverified anchors skip souvenir keyword calls and return no souvenir candidates', async () => {
   const mock = mockSearch(url => url.pathname.includes('/keyword') ? [] : nearby(url));
   try {
-    const result = await collectDomesticPlaces([office]);
-    assert.equal(result.allowSouvenirs, false);
-    assert.equal(result.candidates.some(place => place.type === 'souvenir'), false);
+    await assert.rejects(collectDomesticPlaces([office]), PlaceVerificationError);
     assert.equal(mock.urls.some(url => ['특산품', '기념품', '전통시장'].includes(url.searchParams.get('query') ?? '')), false);
   } finally { mock.restore(); }
 });
@@ -93,7 +91,7 @@ test('nearby search defaults to no souvenir calls without explicit eligibility',
 
 test('a selected city or district is never a souvenir attraction even with an AT4 group', async () => {
   const city = { ...office, name: '일산', region: '대한민국 경기도 고양시', lat: 37.658, lng: 126.77 };
-  const cityDocument = { ...document, place_name: city.name, x: city.lng, y: city.lat, category_name: '지명 > 행정구역 > 도시', category_group_code: 'AT4' };
+  const cityDocument = { ...document, address_name: '경기도 고양시 일산동구', place_name: city.name, x: city.lng, y: city.lat, category_name: '지명 > 행정구역 > 도시', category_group_code: 'AT4' };
   assert.equal(isVerifiedAttraction(city, cityDocument), false);
   const mock = mockSearch(url => url.searchParams.get('query')?.includes(city.name) ? [cityDocument] : nearby(url));
   try {
@@ -123,9 +121,7 @@ test('a city keyword returning only other named attractions remains ineligible',
     ? ['식사동 구제거리', 'DMZ 평화의 길4-1', '노래하는분수대'].map((name, index) => ({ ...document, id: `tourism-${index}`, place_name: name, category_name: '여행 > 관광,명소', category_group_code: index === 2 ? '' : 'AT4' }))
     : nearby(url));
   try {
-    const result = await collectDomesticPlaces([city]);
-    assert.equal(result.allowSouvenirs, false);
-    assert.equal(result.candidates.some(place => place.type === 'souvenir'), false);
+    await assert.rejects(collectDomesticPlaces([city]), PlaceVerificationError);
     assert.equal(mock.urls.some(url => ['특산품', '기념품', '전통시장'].includes(url.searchParams.get('query') ?? '')), false);
   } finally { mock.restore(); }
 });

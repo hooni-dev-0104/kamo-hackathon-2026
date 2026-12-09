@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { CourseSchema, CourseStopSchema, PlaceGuessSchema, type Course } from './types';
-import type { NearbyPlace, ResolvedOrigin } from './kakao';
+import type { NearbyPlace, ResolvedOrigin, AnchorReference } from './kakao';
 import { getVisitMinutes, TRAVEL_PACES } from './travel-pace';
 
 const MAX_INPUT_BYTES = 16000;
@@ -86,7 +86,7 @@ const ESTIMATE_LABEL = 'AI 예상 · 실제 운행시간 미확인';
 const LOCATION_LABEL = '장소·좌표는 AI 추정이며 방문 전 확인이 필요해요.';
 const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
 
-type PlanningContext = { planningSource: 'kakao' | 'llm'; candidates?: NearbyPlace[]; origin?: ResolvedOrigin; allowSouvenirs?: boolean };
+type PlanningContext = { planningSource: 'kakao' | 'llm'; candidates?: NearbyPlace[]; origin?: ResolvedOrigin; allowSouvenirs?: boolean; anchorReferences?: (AnchorReference | undefined)[] };
 export function validateCourse(generated: GeneratedCourse, input: CourseInput, context: PlanningContext = { planningSource: 'llm' }): Course {
   const result = GeneratedCourseSchema.parse(generated);
   if (context.planningSource === 'kakao' && (!context.origin || !result.origin_departure)) throw new Error('국내 일정은 확인된 출발지에서 시작하는 이동 일정이 필요합니다.');
@@ -115,6 +115,7 @@ export function validateCourse(generated: GeneratedCourse, input: CourseInput, c
       if (stop.name.trim() !== anchor.name.trim()) throw new Error('사진 장소 이름을 다른 장소로 바꿀 수 없습니다.');
       visited.add(stop.source_place_index);
     }
+    const anchorReference = context.planningSource === 'kakao' && stop.source_place_index !== undefined ? context.anchorReferences?.[stop.source_place_index] : undefined;
     let candidate: NearbyPlace | undefined;
     if (context.planningSource === 'kakao' && !anchor && stop.type !== 'transport') {
       const matches = (context.candidates ?? []).filter(place => place.type === stop.type && (stop.candidate_id ? place.id === stop.candidate_id : place.name === stop.name));
@@ -139,8 +140,8 @@ export function validateCourse(generated: GeneratedCourse, input: CourseInput, c
       ...(input.pace ? { visit_duration_minutes: getVisitMinutes(stop.type, Boolean(anchor), input.pace) } : {}),
       name: anchor?.name ?? candidate?.name ?? stop.name, address: index === 0 && result.origin_departure && context.origin ? context.origin.address : anchor?.region ?? candidate?.address ?? 'AI 추정 장소 · 정확한 주소 확인 필요',
       lat: anchor?.lat ?? candidate?.lat ?? stop.lat, lng: anchor?.lng ?? candidate?.lng ?? stop.lng,
-      ...(candidate ? { place_reference: { provider: 'kakao_local' as const, id: candidate.id, category: candidate.category } } : {}),
-      description: `${stop.description}\n${index === 0 && result.origin_departure && context.origin ? '카카오 검색으로 확인한 출발지' : candidate ? '카카오 검색 장소 · 영업정보는 방문 전 확인해 주세요.' : LOCATION_LABEL}`,
+      ...(anchorReference ? { place_reference: anchorReference } : candidate ? { place_reference: { provider: 'kakao_local' as const, id: candidate.id, category: candidate.category } } : {}),
+      description: `${stop.description}\n${index === 0 && result.origin_departure && context.origin ? '카카오 검색으로 확인한 출발지' : anchorReference ? '카카오로 확인한 방문 장소 · 영업정보는 방문 전 확인해 주세요.' : candidate ? '카카오 검색 장소 · 영업정보는 방문 전 확인해 주세요.' : LOCATION_LABEL}`,
       ...(stop.source_place_index === undefined ? {} : { source_place_index: stop.source_place_index }),
       ...(hasNext ? {
         transport_mode: stop.transport_mode,

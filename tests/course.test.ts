@@ -247,3 +247,17 @@ test('verified non-attraction domestic visits reject souvenir suggestions',()=>{
  const origin={name:'사무실',address:'대한민국 서울',lat:37.5,lng:127};
  assert.throws(()=>validateCourse(plan,{...input,places:[paris],dayCount:1},{planningSource:'kakao',origin,allowSouvenirs:false}),/기념품/);
 });
+
+test('verified photo anchors retain provider IDs and canonical coordinates without an AI-location label',()=>{
+ const plan=generated(1);plan.origin_departure=true;
+ plan.stops.unshift({...plan.stops[0],source_place_index:undefined,type:'transport',name:'출발',time:'07:00'});
+ plan.stops.slice(2).forEach(stop=>{stop.type='transport';});
+ const origin={name:'출발지',address:'대한민국 서울',lat:37.5,lng:127};
+ const reference={provider:'kakao_local' as const,id:'verified-anchor-1',category:'여행 > 관광명소'};
+ const result=validateCourse(plan,{...input,places:[paris],dayCount:1},{planningSource:'kakao',origin,anchorReferences:[reference]});
+ assert.deepEqual(result.stops[1].place_reference,reference);assert.equal(result.stops[1].name,paris.name);
+ assert.equal(result.stops[1].lat,paris.lat);assert.equal(result.stops[1].lng,paris.lng);
+ assert.match(result.stops[1].description,/카카오로 확인한 방문 장소/);assert.doesNotMatch(result.stops[1].description,/AI 추정/);
+ const unverified=validateCourse(generated(1),{...input,places:[paris],dayCount:1},{planningSource:'llm',anchorReferences:[reference]});
+ assert.equal(unverified.stops[0].place_reference,undefined);assert.match(unverified.stops[0].description,/AI 추정/);
+});

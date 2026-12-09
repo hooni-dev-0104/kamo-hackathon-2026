@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mapPhotoPlaces } from '../lib/photo-places';
+import { mapPhotoPlaces, mapResolvedPhotoPlaces } from '../lib/photo-places';
 import { getTripScope } from '../lib/place-scope';
 import type { PlaceGuess } from '../lib/types';
 const base: PlaceGuess = { name: '같은 명소', region: '같은 지역', country_code: 'KR', lat: 37.5, lng: 127, confidence: .9, reason: '사진' };
@@ -40,4 +40,24 @@ test('different foreign countries and absent country evidence are conservative',
 test('manual duplicate places without coordinates can share one visit', () => {
   const manual = { ...base, lat: undefined, lng: undefined };
   assert.deepEqual(mapPhotoPlaces([manual, manual]).indices, [0, 0]);
+});
+
+test('canonical lookup merges originally different regions while preserving every photo', () => {
+  const originals = [base, { ...base, region: '다른 지역 표기' }, { ...base, name: '다른 명소' }];
+  const originalMapping = mapPhotoPlaces([originals[0], originals[1], originals[0], originals[2]]);
+  assert.deepEqual(originalMapping.indices, [0, 1, 0, 2]);
+  const canonicalPlaces = [base, { ...base }, originals[2]];
+  const result = mapResolvedPhotoPlaces(canonicalPlaces, originalMapping.indices);
+  assert.equal(result.places.length, 2);
+  assert.deepEqual(result.indices, [0, 0, 0, 1]);
+  assert.equal(result.indices.length, originalMapping.indices.length);
+});
+test('canonical mapping preserves selected photo order rather than lookup array order', () => {
+  const result = mapResolvedPhotoPlaces([base, { ...base, name: '다른 명소' }], [1, 0, 1]);
+  assert.equal(result.places[0].name, '다른 명소');
+  assert.deepEqual(result.indices, [0, 1, 0]);
+});
+test('canonical mapping rejects broken photo references', () => {
+  assert.throws(() => mapResolvedPhotoPlaces([base], [1]));
+  assert.throws(() => mapResolvedPhotoPlaces([base], [-1]));
 });

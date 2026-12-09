@@ -34,3 +34,12 @@ export function mapPhotoPlaces(selected: readonly (PlaceGuess | null)[]): { plac
   });
   return { places, indices };
 }
+
+/** Resolve photo order again after place lookup canonicalizes names, regions and coordinates. */
+export function mapResolvedPhotoPlaces(resolvedPlaces: readonly PlaceGuess[], photoIndices: readonly number[]): { places: PlaceGuess[]; indices: number[] } {
+  return mapPhotoPlaces(photoIndices.map(index => {
+    const place = Number.isInteger(index) && index >= 0 ? resolvedPlaces[index] : undefined;
+    if (!place) throw new Error('사진과 확인된 장소의 연결이 일치하지 않습니다.');
+    return place;
+  }));
+}

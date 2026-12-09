@@ -1,6 +1,7 @@
 import 'server-only';
 import { z } from 'zod';
 import type { CourseStop, PlaceGuess } from './types';
+import type { PreflightPlaceCheck } from './preflight-types';
 
 export type NearbyPlace = {
   id: string;
@@ -14,8 +15,8 @@ export type NearbyPlace = {
 };
 
 const DocumentSchema = z.object({
-  id: z.string(), place_name: z.string().min(1), address_name: z.string(),
-  road_address_name: z.string().optional(), category_name: z.string(), category_group_code: z.string().optional(),
+  id: z.string().min(1).max(100).regex(/^[A-Za-z0-9_-]+$/), place_name: z.string().min(1).max(200), address_name: z.string().max(500),
+  road_address_name: z.string().max(500).optional(), category_name: z.string().max(500), category_group_code: z.string().optional(),
   x: z.coerce.number().min(-180).max(180), y: z.coerce.number().min(-90).max(90),
   distance: z.coerce.number().nonnegative().optional(),
 });
@@ -28,7 +29,7 @@ async function search(path: 'keyword' | 'category', params: Record<string, strin
     cache: 'no-store',
   });
   if (!response.ok) throw new Error('주변 장소를 불러오지 못했습니다.');
-  return z.object({ documents: z.array(DocumentSchema) }).parse(await response.json()).documents;
+  return z.object({ documents: z.array(DocumentSchema).max(15) }).parse(await response.json()).documents;
 }
 
 export class OriginResolutionError extends Error {}
@@ -38,7 +39,7 @@ export async function resolveOrigin(origin: string, signal?: AbortSignal): Promi
   const documents = await search('keyword', { query: origin.trim(), size: '15' }, signal);
   const normalize = (text: string) => text.replace(/\s+/g, '').toLowerCase();
   const exact = documents.filter(place => normalize(place.place_name) === normalize(origin));
-  const matches = exact.length ? exact : documents;
+  const matches = exact.length ? exact : documents.filter(place => [place.address_name, place.road_address_name].some(address => address && normalize(address) === normalize(origin)));
   if (matches.length !== 1) throw new OriginResolutionError('출발지 위치를 하나로 확인하지 못했습니다. 지역과 정확한 장소명을 함께 입력해 주세요.');
   const match = matches[0];
   return { name: match.place_name, address: match.road_address_name || match.address_name, lat: match.y, lng: match.x };
@@ -67,25 +68,81 @@ export function isVerifiedAttraction(anchor: PlaceGuess & { lat: number; lng: nu
   return distanceMeters <= 200;
 }
 
-async function resolveCourseAnchor(place: PlaceGuess, signal?: AbortSignal) {
-  const hasCoordinates = place.lat !== undefined && place.lng !== undefined;
+export class PlaceVerificationError extends Error {
+  constructor(public issues: PreflightPlaceCheck[]) { super('사진 장소의 이름·지역·좌표를 확인해 주세요. 확인된 후보를 선택한 뒤 다시 시도할 수 있어요.'); }
+}
+export type AnchorReference = NonNullable<CourseStop['place_reference']>;
+export type DomesticPlaceVerification = { check: PreflightPlaceCheck; reference?: AnchorReference; allowSouvenirs: boolean; lookupFailed: boolean };
+
+const provinceAliases: Record<string, string> = {
+  서울: '서울', 서울특별시: '서울', 부산: '부산', 부산광역시: '부산', 대구: '대구', 대구광역시: '대구',
+  인천: '인천', 인천광역시: '인천', 광주: '광주', 광주광역시: '광주', 대전: '대전', 대전광역시: '대전',
+  울산: '울산', 울산광역시: '울산', 세종: '세종', 세종특별자치시: '세종', 경기: '경기', 경기도: '경기',
+  강원: '강원', 강원도: '강원', 강원특별자치도: '강원', 충북: '충북', 충청북도: '충북', 충남: '충남', 충청남도: '충남',
+  전북: '전북', 전라북도: '전북', 전북특별자치도: '전북', 전남: '전남', 전라남도: '전남',
+  경북: '경북', 경상북도: '경북', 경남: '경남', 경상남도: '경남', 제주: '제주', 제주도: '제주', 제주특별자치도: '제주',
+};
+function compatibleRegion(region: string, address: string): boolean {
+  const words = region.split(/[\s,·/]+/);
+  const actualWords = address.split(/[\s,·/]+/);
+  const declaredProvince = words.map(word => provinceAliases[word]).find(Boolean);
+  const actualProvince = actualWords.map(word => provinceAliases[word]).find(Boolean);
+  if (declaredProvince && declaredProvince !== actualProvince) return false;
+  const districts = words.filter(word => !provinceAliases[word] && /^[가-힣]+[시군구]$/.test(word));
+  const normalizedAddress = normalizePlaceName(address);
+  return districts.every(district => normalizedAddress.includes(normalizePlaceName(district)));
+}
+function locationDistanceMeters(place: { lat: number; lng: number }, document: PlaceDocument): number {
+  const radians = Math.PI / 180;
+  const a = Math.sin((document.y - place.lat) * radians / 2) ** 2 + Math.cos(place.lat * radians) * Math.cos(document.y * radians) * Math.sin((document.x - place.lng) * radians / 2) ** 2;
+  return 6371000 * 2 * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+function candidateFromDocument(document: PlaceDocument): PlaceGuess {
+  const address = (document.road_address_name || document.address_name).replace(/^(대한민국|한국)\s*/, '');
+  return { name: document.place_name, region: `대한민국 ${address}`.trim().slice(0, 200), country_code: 'KR', lat: document.y, lng: document.x, confidence: 1, reason: '카카오 장소 검색에 등록된 위치입니다. 사진 속 장소가 맞는지 확인해 주세요.' };
+}
+
+export async function verifyDomesticPlace(place: PlaceGuess, index: number, signal?: AbortSignal): Promise<DomesticPlaceVerification> {
+  const base: PreflightPlaceCheck = { index, original: place, status: 'unverified', candidates: [], message: '' };
   const params: Record<string, string> = { query: `${place.region} ${place.name}`.trim(), size: '15' };
-  if (hasCoordinates) Object.assign(params, { x: String(place.lng), y: String(place.lat), radius: '200', sort: 'distance' });
-  let documents: PlaceDocument[] = [];
-  try { documents = await search('keyword', params, signal); }
-  catch (error) { if (!hasCoordinates) throw error; }
-  const matching = documents.filter(document => normalizePlaceName(document.place_name) === normalizePlaceName(place.name));
-  const match = matching[0] ?? documents[0];
-  if (!hasCoordinates && !match) throw new Error('장소의 위치를 확인하지 못했습니다. 다른 후보를 선택해 주세요.');
-  const resolved = { ...place, lat: hasCoordinates ? place.lat! : match.y, lng: hasCoordinates ? place.lng! : match.x };
-  // Without input coordinates, multiple name matches do not establish one attraction.
-  const allowSouvenirs = (hasCoordinates || matching.length === 1) && documents.some(document => isVerifiedAttraction(resolved, document));
-  return { place: resolved, allowSouvenirs };
+  const hasCoordinates = place.lat !== undefined && place.lng !== undefined;
+  // Bias results toward the supplied point, but never hide a true result behind a radius.
+  if (hasCoordinates) Object.assign(params, { x: String(place.lng), y: String(place.lat), sort: 'distance' });
+  let documents: PlaceDocument[];
+  try {
+    documents = await search('keyword', params, signal);
+    if (!documents.some(document => normalizePlaceName(document.place_name) === normalizePlaceName(place.name))) {
+      const fallback = await search('keyword', { ...params, query: place.name }, signal);
+      documents = [...new Map([...documents, ...fallback].map(document => [document.id, document])).values()];
+    }
+  } catch {
+    return { check: { ...base, message: '장소 검색에 연결하지 못했어요. 잠시 후 다시 확인해 주세요.' }, allowSouvenirs: false, lookupFailed: true };
+  }
+  const exact = documents.filter(document => normalizePlaceName(document.place_name) === normalizePlaceName(place.name));
+  const compatible = exact.filter(document => compatibleRegion(place.region, document.road_address_name || document.address_name)
+    && (!hasCoordinates || locationDistanceMeters({ lat: place.lat!, lng: place.lng! }, document) <= 500));
+  const candidates = (exact.length ? exact : documents).slice(0, 5).map(candidateFromDocument);
+  if (compatible.length !== 1) {
+    const status = compatible.length > 1 ? 'ambiguous' : documents.length ? 'mismatch' : 'unverified';
+    const message = status === 'ambiguous' ? '같은 이름의 장소가 여러 곳이에요. 주소를 보고 방문할 곳을 골라 주세요.'
+      : status === 'mismatch' ? '입력한 장소 이름·지역·좌표가 검색 결과와 맞지 않아요. 올바른 후보를 선택해 주세요.'
+      : '같은 이름의 장소를 찾지 못했어요. 정확한 장소명과 지역을 입력해 주세요.';
+    return { check: { ...base, status, candidates, message }, allowSouvenirs: false, lookupFailed: false };
+  }
+  const match = compatible[0];
+  const resolved = candidateFromDocument(match);
+  resolved.reason = '장소 이름·지역을 카카오 검색과 대조하고 등록 좌표를 사용합니다. 입력 좌표가 있다면 근접 여부도 확인했습니다.';
+  return {
+    check: { ...base, status: 'verified', resolved, candidates: [], category: match.category_name, message: '카카오 검색에서 장소 이름·지역·위치를 확인했어요.' },
+    reference: { provider: 'kakao_local', id: match.id, category: match.category_name },
+    allowSouvenirs: isTouristAttractionCategory(match.category_name, match.category_group_code), lookupFailed: false,
+  };
 }
 
 export async function resolveCoursePlace(place: PlaceGuess, signal?: AbortSignal): Promise<PlaceGuess & { lat: number; lng: number }> {
-  if (place.lat !== undefined && place.lng !== undefined) return { ...place, lat: place.lat, lng: place.lng };
-  return (await resolveCourseAnchor(place, signal)).place;
+  const verification = await verifyDomesticPlace(place, 0, signal);
+  if (verification.check.status !== 'verified' || !verification.check.resolved) throw new PlaceVerificationError([verification.check]);
+  return verification.check.resolved as PlaceGuess & { lat: number; lng: number };
 }
 
 export async function searchNearbyPlaces(place: PlaceGuess & { lat: number; lng: number }, signal?: AbortSignal, allowSouvenirs = false): Promise<NearbyPlace[]> {
@@ -112,24 +169,27 @@ export async function searchNearbyPlaces(place: PlaceGuess & { lat: number; lng:
 
 export async function collectDomesticPlaces(places: PlaceGuess[], signal?: AbortSignal, originName?: string) {
   const origin = originName ? await resolveOrigin(originName, signal) : undefined;
-  const resolved: (PlaceGuess & { lat: number; lng: number })[] = new Array(places.length);
-  const pools: NearbyPlace[][] = new Array(places.length);
-  const souvenirEligibility: boolean[] = new Array(places.length).fill(false);
+  const verified: DomesticPlaceVerification[] = new Array(places.length);
   let cursor = 0;
-  // Two anchor jobs: one verification request then at most six nearby searches each.
+  await Promise.all(Array.from({ length: Math.min(2, places.length) }, async () => {
+    while (cursor < places.length) { const index = cursor++; verified[index] = await verifyDomesticPlace(places[index], index, signal); }
+  }));
+  const issues = verified.map(result => result.check).filter(check => check.status !== 'verified');
+  if (issues.length) throw new PlaceVerificationError(issues);
+  const resolved = verified.map(result => result.check.resolved as PlaceGuess & { lat: number; lng: number });
+  const pools: NearbyPlace[][] = new Array(places.length);
+  cursor = 0;
+  // Verify every selected anchor before collecting POIs; mismatches never reach generation.
   await Promise.all(Array.from({ length: Math.min(2, places.length) }, async () => {
     while (cursor < places.length) {
       const index = cursor++;
-      const anchor = await resolveCourseAnchor(places[index], signal);
-      resolved[index] = anchor.place;
-      souvenirEligibility[index] = anchor.allowSouvenirs;
-      const candidates = await searchNearbyPlaces(resolved[index], signal, anchor.allowSouvenirs);
+      const candidates = await searchNearbyPlaces(resolved[index], signal, verified[index].allowSouvenirs);
       pools[index] = (['food', 'sight', 'cafe', 'souvenir'] as const).flatMap(type => candidates.filter(place => place.type === type).slice(0, 2));
     }
   }));
   const unique = new Map<string, NearbyPlace>();
   for (const place of pools.flat()) unique.set(`${place.id}:${place.type}`, place);
   if (!unique.size) throw new Error('국내 주변 장소 정보를 불러오지 못했습니다.');
-  const allowSouvenirs = souvenirEligibility.some(Boolean);
-  return { places: resolved, candidates: [...unique.values()].filter(place => allowSouvenirs || place.type !== 'souvenir'), origin, allowSouvenirs };
+  const allowSouvenirs = verified.some(result => result.allowSouvenirs);
+  return { places: resolved, candidates: [...unique.values()].filter(place => allowSouvenirs || place.type !== 'souvenir'), origin, allowSouvenirs, anchorReferences: verified.map(result => result.reference) };
 }

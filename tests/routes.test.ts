@@ -114,7 +114,7 @@ test('domestic multi-place trips use Kakao POIs and driving geometry, then fit a
    searches++;
    if(url.searchParams.get('query')==='서울')return Response.json({documents:[{id:'origin',place_name:'서울',address_name:'대한민국 서울',category_name:'지명',x:'127',y:'37.5',distance:'0'}]});
    const anchor=places.find(place=>url.searchParams.get('query')?.includes(place.name));
-   if(anchor)return Response.json({documents:[{id:anchor.name,place_name:anchor.name,address_name:anchor.region,category_name:'여행 > 관광명소',category_group_code:'AT4',x:String(anchor.lng),y:String(anchor.lat),distance:'0'}]});
+   if(anchor)return Response.json({documents:[{id:`anchor-${places.indexOf(anchor)}`,place_name:anchor.name,address_name:anchor.region,category_name:'여행 > 관광명소',category_group_code:'AT4',x:String(anchor.lng),y:String(anchor.lat),distance:'0'}]});
    const id=url.searchParams.get('category_group_code')??'market';const name=({FD6:'식당',AT4:'명소',CE7:'카페',market:'시장'} as Record<string,string>)[id];
    return Response.json({documents:[{id,place_name:name,address_name:`부산 ${name} 주소`,category_name:name,x:'129.17',y:'35.17',distance:'100'}]});
   }
