@@ -98,12 +98,23 @@ test('preflight route bounds malformed and oversized input before providers', as
 });
 
 
-test('ambiguous origin requires a corrected place name before computing any car leg', async t => {
+test('missing origin requires a corrected place name before computing any car leg', async t => {
   const mock = mockProviders(t, { ambiguousOrigin: true });
   const result = await runPreflight(input);
   assert.equal(result.status, 'needs_confirmation');
-  assert.equal(result.origin?.status, 'ambiguous');
+  assert.equal(result.origin?.status, 'unverified');
   assert.equal(result.totals.carMinutes, null);
   assert.equal(result.suggestedMinimumDays, undefined);
   assert.equal(mock.carCalls(), 0);
+});
+
+test('ranked Pangyo origin is usable and its automatic selection is exposed with an address',async t=>{
+ mockProviders(t);const baseFetch=globalThis.fetch;
+ t.mock.method(globalThis,'fetch',async(raw:string|URL|Request,init?:RequestInit)=>{
+  const url=new URL(String(raw));
+  if(url.searchParams.get('query')==='판교역')return Response.json({documents:[{id:'pangyo',place_name:'판교역 신분당선',address_name:'경기 성남시 분당구 판교역로 160',category_name:'교통 > 지하철역',x:127.111,y:37.394},{id:'other',place_name:'판교역(충남)',address_name:'충남 서천군 판교면',category_name:'교통 > 기차역',x:126.679,y:36.155}]});
+  return baseFetch(raw,init);
+ });
+ const result=await runPreflight({...input,origin:'판교역'});
+ assert.equal(result.status,'ready');assert.equal(result.origin?.resolved?.name,'판교역 신분당선');assert.equal(result.origin?.resolved?.autoSelected,true);assert.match(result.origin!.message,/자동 선택/);assert.match(result.origin!.message,/성남/);
 });

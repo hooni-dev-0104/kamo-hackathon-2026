@@ -33,16 +33,18 @@ async function search(path: 'keyword' | 'category', params: Record<string, strin
 }
 
 export class OriginResolutionError extends Error {}
-export type ResolvedOrigin = { name: string; address: string; lat: number; lng: number };
+export type ResolvedOrigin = { name: string; address: string; lat: number; lng: number; autoSelected?: boolean };
 
 export async function resolveOrigin(origin: string, signal?: AbortSignal): Promise<ResolvedOrigin> {
-  const documents = await search('keyword', { query: origin.trim(), size: '15' }, signal);
+  const documents = await search('keyword', { query: origin.trim(), size: '15', sort: 'accuracy' }, signal);
   const normalize = (text: string) => text.replace(/\s+/g, '').toLowerCase();
   const exact = documents.filter(place => normalize(place.place_name) === normalize(origin));
   const matches = exact.length ? exact : documents.filter(place => [place.address_name, place.road_address_name].some(address => address && normalize(address) === normalize(origin)));
-  if (matches.length !== 1) throw new OriginResolutionError('출발지 위치를 하나로 확인하지 못했습니다. 지역과 정확한 장소명을 함께 입력해 주세요.');
-  const match = matches[0];
-  return { name: match.place_name, address: match.road_address_name || match.address_name, lat: match.y, lng: match.x };
+  const searchTerm = normalize(origin.trim().split(/\s+/).at(-1) ?? '');
+  const related = documents.filter(place => normalize(place.place_name).includes(searchTerm) || normalize(origin).includes(normalize(place.place_name)));
+  const match = matches[0] ?? related[0];
+  if (!match) throw new OriginResolutionError('출발지 검색 결과가 없습니다. 지역과 정확한 장소명을 함께 입력해 주세요.');
+  return { name: match.place_name, address: match.road_address_name || match.address_name, lat: match.y, lng: match.x, ...(matches.length !== 1 ? { autoSelected: true } : {}) };
 }
 
 export function isTouristAttractionCategory(category: string, groupCode?: string): boolean {

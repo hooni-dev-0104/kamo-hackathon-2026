@@ -16,7 +16,7 @@ export type PreflightPlaceCheck = z.infer<typeof PreflightPlaceCheckSchema>;
 export const PreflightOriginCheckSchema = z.object({
   status: z.enum(['verified', 'ambiguous', 'unverified']),
   original: z.string().max(100),
-  resolved: z.object({ name: z.string().min(1).max(200), address: z.string().max(500), lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) }).optional(),
+  resolved: z.object({ autoSelected: z.boolean().optional(), name: z.string().min(1).max(200), address: z.string().max(500), lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) }).optional(),
   message: z.string().max(500),
 });
 export const PreflightLegSchema = z.object({

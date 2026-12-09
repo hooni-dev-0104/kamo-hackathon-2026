@@ -55,10 +55,13 @@ export async function runPreflight(input: CourseInput, signal?: AbortSignal): Pr
   let cursor = 0;
   await Promise.all([
     (async () => {
-      try { origin = { original: input.origin, status: 'verified', resolved: await resolveOrigin(input.origin, signal), message: '출발지 이름과 지역을 카카오 검색과 대조했어요.' }; }
+      try {
+        const resolved = await resolveOrigin(input.origin, signal);
+        origin = { original: input.origin, status: 'verified', resolved, message: `${resolved.autoSelected ? '카카오 검색에서 가장 유력한 후보를 자동 선택했어요.' : '출발지를 카카오 검색에서 확인했어요.'} ${resolved.address}` };
+      }
       catch (error) {
         originLookupFailed = !(error instanceof OriginResolutionError);
-        origin = { original: input.origin, status: originLookupFailed ? 'unverified' : 'ambiguous', message: originLookupFailed ? '출발지 검색에 연결하지 못했어요. 잠시 후 다시 확인해 주세요.' : '출발지를 하나로 확인하지 못했어요. 지역과 정확한 장소명을 함께 입력해 주세요.' };
+        origin = { original: input.origin, status: 'unverified', message: originLookupFailed ? '출발지 검색에 연결하지 못했어요. 잠시 후 다시 확인해 주세요.' : '출발지 검색 결과가 없어요. 지역과 정확한 장소명을 함께 입력해 주세요.' };
       }
     })(),
     ...Array.from({ length: Math.min(2, input.places.length) }, async () => {
