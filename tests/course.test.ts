@@ -35,7 +35,7 @@ test('requires all photo locations and rejects substituted or out-of-range ancho
  assert.throws(()=>validateCourse(missing,input),/모든 장소/);
  const substituted=generated();substituted.stops[3].name='빅벤';
  assert.throws(()=>validateCourse(substituted,input),/이름/);
- const unknown=generated();unknown.stops[3].source_place_index=4;
+ const unknown=generated();unknown.stops[3].source_place_index=3;
  assert.throws(()=>validateCourse(unknown,input),/선택하지 않은/);
 });
 

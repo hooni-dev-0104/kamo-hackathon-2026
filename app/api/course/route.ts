@@ -16,7 +16,7 @@ export async function POST(request: Request) {
   } catch (error) {
     if (error instanceof CourseInputTooLargeError) return NextResponse.json({ error: '입력 내용이 너무 깁니다.' }, { status: 413 });
     if (signal.aborted) return NextResponse.json({ error: '요청 시간이 초과되었습니다. 다시 시도해 주세요.' }, { status: 408 });
-    return NextResponse.json({ error: '여행지 1~5곳, 출발지, 출발 시간(HH:MM), 여행 기간(1~7일)을 확인해 주세요.' }, { status: 400 });
+    return NextResponse.json({ error: '여행지 1~4곳, 출발지, 출발 시간(HH:MM), 여행 기간(1~7일)을 확인해 주세요.' }, { status: 400 });
   }
   const scope = getTripScope(input.places);
   if (scope === 'mixed') return NextResponse.json({ error: '국내와 해외 사진을 나눠서 일정을 만들어 주세요.' }, { status: 400 });

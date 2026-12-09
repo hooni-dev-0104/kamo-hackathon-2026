@@ -83,4 +83,4 @@ jobs:
             if (url.protocol !== "https:" || url.origin !== value || !url.hostname.endsWith(".vercel.app")) process.exit(1);
           '
           printf 'url=%s\n' "$deployment_url" >> "$GITHUB_OUTPUT"
-          printf '### 한컷여행 배포 완료\n\n- 대상: Production\n- 커밋: `%s`\n- 배포: %s\n- 서비스: https://kamo-hackathon-2026.vercel.app\n' "$GITHUB_SHA" "$deployment_url" >> "$GITHUB_STEP_SUMMARY"
+          printf '### 네컷여행 배포 완료\n\n- 대상: Production\n- 커밋: `%s`\n- 배포: %s\n- 서비스: https://kamo-hackathon-2026.vercel.app\n' "$GITHUB_SHA" "$deployment_url" >> "$GITHUB_STEP_SUMMARY"

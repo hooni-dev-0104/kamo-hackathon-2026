@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MAX_TRAVEL_PHOTOS } from './travel-limits';
 import { CourseSchema, CourseStopSchema, PlaceGuessSchema, type Course } from './types';
 import type { NearbyPlace, ResolvedOrigin, AnchorReference } from './kakao';
 import { getVisitMinutes, TRAVEL_PACES } from './travel-pace';
@@ -38,8 +39,8 @@ export async function readCourseBody(request: Request, signal: AbortSignal, maxB
 export const CourseInputSchema = z.object({
   durationMode: z.enum(['fixed','extend']).optional(),
   pace: z.enum(['relaxed','balanced','packed']).optional(),
-  photo_place_indices: z.array(z.number().int().min(0).max(4)).min(1).max(5).optional(),
-  places: z.array(PlaceGuessSchema).min(1).max(5).optional(),
+  photo_place_indices: z.array(z.number().int().min(0).max(MAX_TRAVEL_PHOTOS - 1)).min(1).max(MAX_TRAVEL_PHOTOS).optional(),
+  places: z.array(PlaceGuessSchema).min(1).max(MAX_TRAVEL_PHOTOS).optional(),
   place: PlaceGuessSchema.optional(),
   origin: z.string().trim().min(1).max(100),
   departureTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
@@ -70,7 +71,7 @@ export const GeneratedCourseSchema = z.object({
     lat: CourseStopSchema.shape.lat,
     lng: CourseStopSchema.shape.lng,
     description: z.string().max(60),
-    source_place_index: z.number().int().min(0).max(4).optional(),
+    source_place_index: z.number().int().min(0).max(MAX_TRAVEL_PHOTOS - 1).optional(),
     candidate_id: z.string().max(100).optional(),
     transport_mode: z.string().min(1).max(40).optional(),
     transport_duration_minutes: z.number().int().min(0).max(20160).optional(),

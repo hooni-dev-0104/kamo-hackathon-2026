@@ -1,7 +1,7 @@
 # 가입 확인 이메일
 
 - 대상: Supabase **Authentication → Emails → Confirm sign up**
-- 제목: **한컷여행 이메일 주소를 확인해 주세요**
+- 제목: **네컷여행 이메일 주소를 확인해 주세요**
 - 본문: [`supabase/templates/confirmation.html`](../supabase/templates/confirmation.html) 전체 HTML
 
 아이보리 배경, 흰 카드, 청록색 버튼으로 구성했습니다. 본문은 16px, 버튼 높이는 약56px이며, 최대560px 테이블이 좁은 화면에 맞춰 줄어듭니다. 외부 이미지·폰트·추적 요소 없이 인라인 스타일만 사용합니다.

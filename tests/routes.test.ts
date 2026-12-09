@@ -66,7 +66,7 @@ test('multi-place generation uses only LLM, preserves all anchors and returns es
 test('invalid photo counts and trip durations are rejected before providers',async t=>{
  const fetch=t.mock.method(globalThis,'fetch',async()=>{throw new Error('No provider expected');});
  const base={places:[getSample('busan').place],origin:'서울',departureTime:'07:00',dayCount:1};
- for(const change of [{places:[]},{places:Array.from({length:6},()=>base.places[0])},{dayCount:0},{dayCount:8},{dayCount:1.5}]){
+ for(const change of [{places:[]},{places:Array.from({length:5},()=>base.places[0])},{dayCount:0},{dayCount:8},{dayCount:1.5}]){
   const response=await course(new Request('http://localhost/api/course',{method:'POST',body:JSON.stringify({...base,...change})}));
   assert.equal(response.status,400);
  }

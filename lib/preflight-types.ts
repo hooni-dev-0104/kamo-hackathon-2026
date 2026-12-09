@@ -1,8 +1,9 @@
 import { z } from 'zod';
+import { MAX_TRAVEL_PHOTOS } from './travel-limits';
 import { PlaceGuessSchema } from './types';
 
 export const PreflightPlaceCheckSchema = z.object({
-  index: z.number().int().min(0).max(4),
+  index: z.number().int().min(0).max(MAX_TRAVEL_PHOTOS - 1),
   status: z.enum(['verified', 'ambiguous', 'mismatch', 'unverified']),
   original: PlaceGuessSchema,
   resolved: PlaceGuessSchema.optional(),
@@ -26,11 +27,11 @@ export const PreflightLegSchema = z.object({
 });
 export const PreflightResponseSchema = z.object({
   status: z.enum(['ready', 'needs_confirmation', 'unavailable', 'unsupported']),
-  places: z.array(PreflightPlaceCheckSchema).min(1).max(5),
+  places: z.array(PreflightPlaceCheckSchema).min(1).max(MAX_TRAVEL_PHOTOS),
   origin: PreflightOriginCheckSchema.optional(),
   totals: z.object({ carMinutes: z.number().int().min(0).max(100800).nullable(), visitMinutes: z.number().int().min(0).max(1500) }),
   suggestedMinimumDays: z.number().int().min(1).max(150).optional(),
-  legs: z.array(PreflightLegSchema).max(5),
+  legs: z.array(PreflightLegSchema).max(MAX_TRAVEL_PHOTOS),
   scenario: z.object({
     mode: z.literal('car'), source: z.literal('kakao_directions'), trafficBasis: z.literal('query_time'), checkedAt: z.iso.datetime(),
     activityWindowStart: z.literal('09:00'), activityWindowEnd: z.literal('21:00'),
